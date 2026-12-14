@@ -1,0 +1,5 @@
+# Local runs only. CI (.github/workflows/cka-lab.yaml) passes values via secrets/env.
+aws_profile      = "obsrv"
+aws_region       = "ap-south-2"
+allowed_ssh_cidr = "203.0.113.10/32" # curl -s ifconfig.me
+# k8s_minor      = "1.36"            # for topic 10 upgrade drills
