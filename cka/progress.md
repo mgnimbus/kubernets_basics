@@ -8,7 +8,7 @@ Exam facts (verified 2026-12-14, LF/CNCF pages): **k8s v1.37 · 2h · 15–20 ta
 
 Flashcards for every topic: [FLASHCARDS.md](FLASHCARDS.md).
 
-Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80% **and** done-criteria met)
+Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80%, done-criteria met **and** challenge gate passed: `cka/challenge/NN-challenge.md`, sealed until you sit it)
 
 | # | Topic | Domain (weight) | Est. h | Status | Quiz % | Notes / weak spots |
 |---|---|---|---|---|---|---|
@@ -82,3 +82,11 @@ Use them in this order:
 | Date | Topic | Score | Time | Missed items → action |
 |---|---|---|---|---|
 | | | | | |
+
+## Challenge log
+
+Sit a topic's gate after passing its quiz, before starting the next topic. Pass mark 90%, timed. On a fail, a `-b` variant gets written; the same questions are never retaken.
+
+| Date | Topic | Attempt | Score | Time | Missed items → action |
+|---|---|---|---|---|---|
+| | | | | | |

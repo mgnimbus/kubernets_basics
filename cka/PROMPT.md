@@ -25,13 +25,28 @@ Cover Helm, Kustomize, Gateway API and CRDs/operators.
 LAB: kubeadm on EC2 (1 CP + 2 workers), plain Terraform under cka/lab/, created and torn down
 per session. Show the AWS profile/region; never apply/destroy without my confirmation.
 
-FLASHCARDS: all cards go in cka/FLASHCARDS.md, one '## NN Title' section per topic
-(15–30 Q/A in <details>); the topic file links to its section.
+FLASHCARDS: all cards go in cka/FLASHCARDS.md, one '## NN Title' section per topic; the
+topic file links to its section. Cards are a topic recap I read daily, not a test: one
+<details> card per concept section in lesson order, starting with 'NN at a glance'; the back
+holds the key idea (1-2 lines), the minimal YAML or key commands from that section, the
+gotcha (⚠️ if costly) and a link to the section. No new facts; scenarios go in the quiz.
 
-PER TOPIC FILE (NN-topic.md): Objectives; Flashcards link; Speed
-pointers (imperative commands, YAML skeletons, docs URLs); Lab build; Lab break/fix
-(failure injection); Edge cases; Quiz at the end (10–15 recall + timed hands-on tasks,
-answers collapsed, 80% pass); Done criteria. Fenced code with bash/yaml tags.
+CHALLENGE GATE: per topic, a sealed cka/challenge/NN-challenge.md + NN-setup.sh/NN-reset.sh
+(fault injection, run without reading) + a separate NN-challenge-key.md. Harder than the quiz,
+no new material: 90% pass, one total time limit at exam pace, exam-allowed docs only, ~20%
+items from earlier topics, at least one stacked-fault task, answers count only when the
+verify command proves them. Never show its content to me outside the gate.
+
+PER TOPIC FILE (NN-topic.md), per the learning-curriculum skill: header (docs URLs,
+Lab-verified line); Objectives; Flashcards link; Mental model; CONCEPT SECTIONS in the
+style of k8s_basics.md, one '## <Object>' each: 3-5 bullets (what it is, how it behaves,
+the rule that bites), one minimal valid block-style YAML manifest, then a progressive
+kubectl block (imperative create, $do > file, edit, apply, inspect, scale/update, delete)
+with short inline comments, no filler prose; Lab build (Verify line per step); Lab
+break/fix (failure injection, each fix collapsed); Edge cases; Quiz at the end (10-15
+scenario + timed hands-on items, one collapsed answer per item, fresh namespace first,
+state-changing items last with cleanup, 80% pass); Done criteria incl. the challenge
+gate. Fenced code with bash/yaml tags.
 
 ALSO: 00-terminal-speed.md, progress.md (hours/status/score, killer.sh checkpoints tied to
 completion), exam-playbook.md (pacing, triage, verification, killer.sh strategy),
