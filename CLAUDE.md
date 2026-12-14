@@ -2,6 +2,8 @@
 
 The course lives in `cka/` (see `cka/progress.md`). The lab is a kubeadm cluster on EC2, deployed by the GitHub workflow `.github/workflows/cka-lab.yaml`. Terraform is in `cka/lab/`, and state is in S3 (`observability-tfstate-bucky-ind`, key `cka_lab/terraform.tfstate`).
 
+Timezone: IST (Asia/Kolkata). Use `TZ=Asia/Kolkata date` for "today" and weekdays; the WSL clock is UTC.
+
 AWS: profile `obsrv`, region `ap-south-2`. Show both before any AWS action. SSH key: `~/.ssh/linux101.pem` (existing key pair `linux101`).
 
 ## Session triggers
@@ -15,7 +17,7 @@ These two phrases count as the user's explicit confirmation to run the lab workf
 4. `gh workflow run cka-lab.yaml -f action=apply`. Add `-f spot_mode=workers` or `-f spot_mode=all` when the user asks for spot, e.g. "let's start with spot" (default `none`). Add `-f k8s_minor=1.36` only when the next topic is the kubeadm upgrade drill (topic 10). For etcd restore and upgrade drills (topics 10–11), suggest `none` or `workers`, never `all`.
 5. Get the run id (`gh run list --workflow=cka-lab.yaml -L1 --json databaseId -q '.[0].databaseId'`) and wait with `gh run watch <id> --exit-status`. On failure, show `gh run view <id> --log-failed`.
 6. Run `cka/lab/scripts/cluster-up.sh`. Use `--prereqs` instead when the topic is the manual kubeadm install (topic 10).
-7. Print the ssh command, the next ☐ topic from `cka/progress.md`, and its est. hours. Remind the user to start with the per-host routine in `cka/00-terminal-speed.md`: check `k` and completion (preloaded, as in the exam), then export `$do`/`$now` and write `~/.vimrc` (not preloaded, on purpose).
+7. Print the ssh command, the next ☐ topic from `cka/progress.md`, and its est. hours. Until 21 Dec 2026, also remind them of today's 15-min vim slot from the "Vim daily practice" table in `cka/progress.md`. Remind the user to start with the per-host routine in `cka/00-terminal-speed.md`: check `k` and completion (preloaded, as in the exam), then export `$do`/`$now` and write `~/.vimrc` (not preloaded, on purpose).
 
 ### "let's end" (or "lets end", "stop the lab", "end session")
 1. Ask for the quiz score and weak spots if not given yet, and update the topic row and quiz log in `cka/progress.md`.

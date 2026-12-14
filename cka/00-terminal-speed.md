@@ -30,7 +30,7 @@ complete -p k                  # expect: complete -o default -F __start_kubectl 
 k get no                       # cluster reachable from this host?
 ```
 
-Typing `k get po -n kube-s` and pressing Tab twice should complete the namespace, which also proves completion works.
+Typing `k get po -n kube-s` and pressing **Tab** should complete it to `kube-system`, which proves completion works. Bash completion is **Tab-only**: unlike VS Code, it never suggests anything as you type. Press Tab once to complete, or twice to list the options (e.g. `k get no ` then Tab Tab lists the nodes). Resource names only complete on hosts with a kubeconfig, so they won't on the lab workers or as root.
 
 ### 2 · Fix only what's missing
 
@@ -59,6 +59,53 @@ echo 'set et ts=2 sw=2 ai nu' > ~/.vimrc
 Verify the task's result (`k get …`, `describe`, `curl`) on this host, then `exit` back to `base`. Your exports and vimrc stay on this host and don't follow you to the next one.
 
 > **Lab drill:** do steps 1–4 on `cp`, `exit`, ssh to `w1`, and do them again. The target is under 30s per host. On the workers, `k get no` fails because they have no kubeconfig. That's normal, and you'll see the same thing on some exam hosts.
+
+## kubectl completion: how it works
+
+`kubectl completion bash` doesn't complete anything itself. It **prints a bash script** (about 440 lines in v1.37) that teaches bash how to complete kubectl. You load that script into your shell, and from then on Tab knows about kubectl.
+
+```bash
+source <(kubectl completion bash)          # 1
+alias k=kubectl                            # 2
+complete -o default -F __start_kubectl k   # 3
+```
+
+1. **`kubectl completion bash`** prints the script. **`<( … )`** (process substitution) makes that output look like a file. **`source`** runs it in the *current* shell, which defines the function `__start_kubectl` and registers it for `kubectl`. To see the script: `kubectl completion bash | less`.
+2. **The alias** makes `k` type `kubectl` for you. Completion is registered per command name, so `k` doesn't get completion yet.
+3. **`complete -F __start_kubectl k`** tells bash to use the same function for `k`. `-o default` falls back to filename completion when kubectl has no suggestion, e.g. for `-f <Tab>`.
+
+On every Tab, the function calls a hidden command, `kubectl __complete …`, which asks the **API server** for live names. That's why names only complete on hosts with a kubeconfig (not on the lab workers, and not as root). You can call it yourself:
+
+```bash
+kubectl __complete get no ""        # cp w1 w2
+```
+
+### Examples (tested on the lab cp node, v1.37)
+
+Press Tab once to complete, or Tab Tab to list the options.
+
+| You type, then Tab | Completes or lists |
+|---|---|
+| `k get po -n kube-system kube-a` | `kube-apiserver-cp` |
+| `k get ` | every resource type: `configmaps`, `namespaces`, `pods`, … |
+| `k describe no ` / `k taint no ` | `cp  w1  w2` |
+| `k logs -n kube-system ` | live pod names, e.g. `calico-node-clfmj` |
+| `k create ` | `clusterrole`, `configmap`, `cronjob`, `deployment`, `ingress`, … |
+| `k create secret ` | `docker-registry  generic  tls` |
+| `k rollout ` | `history  pause  restart  resume  status  undo` |
+| `k set ` | `env  image  resources  selector  serviceaccount  subject` |
+| `k get po -o ` | `json  yaml  kyaml  name  go-template …` |
+| `k run x --im` | `--image` |
+| `k config use-context ` | the available contexts |
+
+**What it doesn't do:**
+- **Field paths:** `k explain pod.spec.con` + Tab gives nothing. Run `k explain pod.spec` and read the field list.
+- **Container names:** `k logs <pod> -c ` + Tab gives nothing. Use `k get po <pod> -o jsonpath='{.spec.containers[*].name}'`.
+
+**How it helps in the exam:**
+- Tab-complete pod names instead of copying them: they have random suffixes like `-7gkcq`.
+- When you can't remember a command or flag, Tab Tab on `k create ` or `k set ` lists what exists.
+- Tab-complete `-n` values to catch namespace typos.
 
 ## Quick Reference: section map
 

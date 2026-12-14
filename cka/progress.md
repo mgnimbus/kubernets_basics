@@ -13,7 +13,7 @@ Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80% **and** done
 | # | Topic | Domain (weight) | Est. h | Status | Quiz % | Notes / weak spots |
 |---|---|---|---|---|---|---|
 | 00 | [Terminal speed](00-terminal-speed.md) + [lab up](lab/README.md) | — | 2 | ☐ | — | |
-| 00v | [Vim basics](vim-basics.md) (vimtutor + drills) | — | 1 | ☐ | — | |
+| 00v | [Vim basics](vim-basics.md) (vimtutor + drills) | — | 1 + 15 min/day | ◐ | — | vimtutor L1–2 done 14 Dec; daily practice below |
 | 01 | [Architecture & core objects](01-architecture-core-objects.md) | Arch 25% | 4 | ☐ | | |
 | 02 | [App config: ConfigMaps, Secrets, probes, resources, multi-container](02-app-config.md) | Workloads 15% | 4 | ☐ | | |
 | 03 | Rollouts/rollbacks, HPA, metrics-server | Workloads | 3 | ☐ | | |
@@ -35,6 +35,28 @@ Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80% **and** done
 | | **Total** | | **~83** | | | |
 
 Files for topics 03–15, the exam playbook and the taper get generated in batches as you move through the earlier topics.
+
+## Vim daily practice (15 min/day, Mon 14 – Mon 21 Dec, IST)
+
+The goal is muscle memory before topics 01–02, where you'll edit a lot of YAML. This needs no lab: `vim` and `vimtutor` are on your WSL machine, and the practice file generates offline:
+
+```bash
+mkdir -p ~/vimprac && cd ~/vimprac
+kubectl create deploy web --image=nginx:1.27 --replicas=2 --port=80 --dry-run=client -o yaml > web.yaml
+```
+
+| Day | Date | 15-min focus | Target | Done | Time / notes |
+|---|---|---|---|---|---|
+| 1 | Mon 14 Dec | `vimtutor` lessons 1–2 (move, `x`, `i`/`A`, `dw`/`dd`, counts, `u`) | finish both | ☑ | |
+| 2 | Tue 15 Dec | `vimtutor` lessons 3–4 (`p`, `r`, `ce`/`c$`, `/` search, `%`, `:s` substitute) | finish both | ☐ | |
+| 3 | Wed 16 Dec | `vimtutor` lessons 5–6 (`:w`, `o`/`O`, `a`, `R`, `y`/`p`, `:set`) | finish both | ☐ | |
+| 4 | Thu 17 Dec | [vim-basics.md §3](vim-basics.md#3--vs-code--vim-translation-table): try every VS Code → vim row in `web.yaml` | all rows once | ☐ | |
+| 5 | Fri 18 Dec | [Drills 1–9](vim-basics.md#10--drills-on-the-lab-cp-node), untimed; check against the key sequences | all 9 correct | ☐ | |
+| 6 | Sat 19 Dec | Drills 1–9, timed, without peeking (regenerate `web.yaml` each round) | under 5 min | ☐ | |
+| 7 | Sun 20 Dec | Drills timed, plus `Ctrl+v` block comment and `:set paste` with a pasted docs YAML | under 3 min | ☐ | |
+| 8 | Mon 21 Dec | Exam-style on the lab: `k edit deploy`, fix a broken YAML, `replace --force` | under 3 min, no arrow keys | ☐ | |
+
+**After 21 Dec:** start each lab session with one timed drill round (about 3 min) as part of the per-host routine. If any round goes over 3 min, do another day of practice.
 
 ## Capacity check (minimum hours)
 
