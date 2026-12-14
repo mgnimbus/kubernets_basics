@@ -122,7 +122,7 @@ All of these run in Normal mode unless marked *(insert)*.
 | Indent a pasted block one level | `V` + select, then `>` (`.` again for another level) |
 | Find tabs (YAML forbids them) | `:set list`: tabs show as `^I`. Fix with `:retab` |
 | Delete the `status:` block from an exported YAML | `/^status` Enter, then `dG` |
-| Remove `creationTimestamp: null` lines | `:g/creationTimestamp/d` |
+| Delete every line matching a pattern (e.g. empty `resources: {}`) | `:g/resources: {}/d` |
 | Add a container port line under an existing one | cursor on it, then `yyp`, then `f:` `w` `C` and the new value |
 | Check the indentation of a line | `:set cursorcolumn` shows a vertical guide |
 
@@ -157,7 +157,7 @@ Do each drill without the arrow keys. The target is under 3 min for the whole se
 
 1. Change `replicas: 2` to `5`.
 2. Change the image to `nginx:1.28`.
-3. Delete the `creationTimestamp: null` lines and the `status: {}` line.
+3. Delete the `resources: {}` line and the `status: {}` line. (kubectl 1.37 no longer writes `creationTimestamp: null`.)
 4. Duplicate the `containerPort: 80` line and change the copy to `443`. Fix the `- ` list syntax if needed.
 5. Add a label `tier: fe` under both `labels:` blocks (template and metadata).
 6. Comment out the `strategy: {}` line.
@@ -169,7 +169,7 @@ Do each drill without the arrow keys. The target is under 3 min for the whole se
 
 1. `/replicas` Enter, `$`, `r5`
 2. `/image` Enter, `f:`, `w`, `C`, type `nginx:1.28`, `Esc`
-3. `:g/creationTimestamp/d` Enter, then `/status` Enter, `dd`
+3. `:g/resources: {}/d` Enter, then `/^status` Enter, `dd`
 4. `/containerPort` Enter, `yyp`, `$`, `ciw`, type `443`, `Esc`
 5. `/app: web` Enter (the first match is `metadata.labels`), `o`, type `tier: fe`, `Esc`. Then `n` `n` to skip the selector's `matchLabels` and land in the template labels, and `.` to repeat. `o` on the `app: web` line keeps the child indent.
 6. `/strategy` Enter, `I#`, `Esc`
