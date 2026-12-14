@@ -12,7 +12,7 @@ These two phrases count as the user's explicit confirmation to run the lab workf
 1. Print `profile=obsrv region=ap-south-2` and run `aws sts get-caller-identity --profile obsrv`.
 2. Check whether a lab is already running: `aws ec2 describe-instances --profile obsrv --region ap-south-2 --filters Name=tag:Project,Values=cka-lab Name=instance-state-name,Values=running --query 'Reservations[].Instances[].PublicIpAddress' --output text`. If one is, skip to step 6.
 3. Refresh the SSH allow-list: `gh secret set ALLOWED_SSH_CIDR --body "$(curl -s https://checkip.amazonaws.com)/32"`.
-4. `gh workflow run cka-lab.yaml -f action=apply`. Add `-f k8s_minor=1.36` only when the next topic is the kubeadm upgrade drill (topic 10).
+4. `gh workflow run cka-lab.yaml -f action=apply`. Add `-f spot_mode=workers` or `-f spot_mode=all` when the user asks for spot, e.g. "let's start with spot" (default `none`). Add `-f k8s_minor=1.36` only when the next topic is the kubeadm upgrade drill (topic 10). For etcd restore and upgrade drills (topics 10–11), suggest `none` or `workers`, never `all`.
 5. Get the run id (`gh run list --workflow=cka-lab.yaml -L1 --json databaseId -q '.[0].databaseId'`) and wait with `gh run watch <id> --exit-status`. On failure, show `gh run view <id> --log-failed`.
 6. Run `cka/lab/scripts/cluster-up.sh`. Use `--prereqs` instead when the topic is the manual kubeadm install (topic 10).
 7. Print the ssh command, the next ☐ topic from `cka/progress.md`, and its est. hours. Remind the user to start with the per-host routine in `cka/00-terminal-speed.md`: check `k` and completion (preloaded, as in the exam), then export `$do`/`$now` and write `~/.vimrc` (not preloaded, on purpose).

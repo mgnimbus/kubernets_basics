@@ -174,7 +174,7 @@ k logs -l app=web --all-containers
 kubernetes.io/docs, kubernetes.io/blog, helm.sh/docs, gateway-api.sigs.k8s.io (CKA). You can search within the sites but not open external results.
 </details>
 
-<details><summary>21. Vim survival: open, type, save, quit?</summary>
+<details><summary>21. Vim survival: open, type, save, quit? (full guide: vim-basics.md)</summary>
 
 `vi x.yaml` → press `i` (insert mode) → type → `Esc` → `:wq` + Enter to save and quit. To quit without saving: `Esc`, then `:q!`. If you're unsure which mode you're in, press `Esc` twice.
 </details>

@@ -48,3 +48,14 @@ variable "worker_count" {
   type        = number
   default     = 2
 }
+
+variable "spot_mode" {
+  description = "Which nodes run as one-time spot instances: none, workers, or all. Spot can be reclaimed with 2 min notice."
+  type        = string
+  default     = "none"
+
+  validation {
+    condition     = contains(["none", "workers", "all"], var.spot_mode)
+    error_message = "spot_mode must be none, workers, or all."
+  }
+}

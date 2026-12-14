@@ -19,6 +19,15 @@ on:
         options:
           - "1.37"
           - "1.36"
+      spot_mode:
+        description: "Spot instances: none (on-demand), workers (CP on-demand), all"
+        required: false
+        default: "none"
+        type: choice
+        options:
+          - none
+          - workers
+          - all
       confirm:
         description: "Type DESTROY to confirm destroy"
         required: false
@@ -38,6 +47,7 @@ env:
   TF_IN_AUTOMATION: "true"
   TF_VAR_aws_region: "ap-south-2"
   TF_VAR_k8s_minor: ${{ inputs.k8s_minor }}
+  TF_VAR_spot_mode: ${{ inputs.spot_mode }}
   # Repo secret, refreshed on each "let's start" (masked in logs; repo is public).
   TF_VAR_allowed_ssh_cidr: ${{ secrets.ALLOWED_SSH_CIDR }}
 
@@ -83,7 +93,7 @@ jobs:
         if: inputs.action == 'apply'
         run: |
           {
-            echo "### CKA lab created (k8s ${{ inputs.k8s_minor }}, region ${AWS_REGION})"
+            echo "### CKA lab created (k8s ${{ inputs.k8s_minor }}, spot=${{ inputs.spot_mode }}, region ${AWS_REGION})"
             echo ""
             echo '```json'
             terraform output -json public_ips

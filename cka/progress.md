@@ -13,6 +13,7 @@ Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80% **and** done
 | # | Topic | Domain (weight) | Est. h | Status | Quiz % | Notes / weak spots |
 |---|---|---|---|---|---|---|
 | 00 | [Terminal speed](00-terminal-speed.md) + [lab up](lab/README.md) | — | 2 | ☐ | — | |
+| 00v | [Vim basics](vim-basics.md) (vimtutor + drills) | — | 1 | ☐ | — | |
 | 01 | [Architecture & core objects](01-architecture-core-objects.md) | Arch 25% | 4 | ☐ | | |
 | 02 | [App config: ConfigMaps, Secrets, probes, resources, multi-container](02-app-config.md) | Workloads 15% | 4 | ☐ | | |
 | 03 | Rollouts/rollbacks, HPA, metrics-server | Workloads | 3 | ☐ | | |
@@ -31,7 +32,7 @@ Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80% **and** done
 | 15 | Troubleshooting: apps, services, DNS, network | Trouble | 8 | ☐ | | |
 | 🧪 | **killer.sh attempt #2** (after 15 + weak-spot review) | all | 4 | ☐ | | |
 | 🏁 | Exam playbook + taper | — | 2 | ☐ | | |
-| | **Total** | | **~82** | | | |
+| | **Total** | | **~83** | | | |
 
 Files for topics 03–15, the exam playbook and the taper get generated in batches as you move through the earlier topics.
 

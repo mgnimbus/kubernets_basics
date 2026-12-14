@@ -2,7 +2,20 @@
 
 1 control plane (`cp`) + 2 workers (`w1`, `w2`), all Ubuntu 24.04 on t3.medium. Containerd and Calico CNI (Calico supports NetworkPolicy). kubeadm, kubelet and kubectl are pinned to `k8s_minor` (default **1.37**, which matches the exam).
 
-Rough cost: about **$0.13/h** for 3 × t3.medium plus about 60 GB of gp3, around $5/month while it exists. Check current pricing for your region. **Tear it down after every session.**
+Rough cost: about **$0.13/h** on-demand for 3 × t3.medium, plus about 60 GB of gp3. **Tear it down after every session.**
+
+| `spot_mode` | Nodes on spot | Approx. compute $/h | Risk |
+|---|---|---|---|
+| `none` (default) | none | ~0.13 | none |
+| `workers` | w1, w2 | ~0.06 | a reclaimed worker means you get a free "node NotReady" drill |
+| `all` | cp, w1, w2 | ~0.025 | losing cp mid-drill means a rebuild (~10 min) |
+
+Spot prices for t3.medium in ap-south-2 were $0.0077–0.0085/h on 2026-12-14. Spot instances are one-time and terminate on interruption, so nothing is left behind stopped. If AWS has no spot capacity, the apply fails; rerun with `spot_mode=none`.
+Check the current prices:
+```bash
+aws ec2 describe-spot-price-history --profile obsrv --region ap-south-2 --instance-types t3.medium \
+  --product-descriptions "Linux/UNIX" --start-time "$(date -u +%FT%TZ)" --output table
+```
 
 ## One-time setup
 
@@ -20,7 +33,7 @@ In Claude Code, just say **"let's start"** or **"let's end"** (see the repo `CLA
 ```bash
 # start
 gh secret set ALLOWED_SSH_CIDR --body "$(curl -s https://checkip.amazonaws.com)/32"
-gh workflow run cka-lab.yaml -f action=apply            # -f k8s_minor=1.36 for upgrade drills
+gh workflow run cka-lab.yaml -f action=apply            # -f spot_mode=workers|all · -f k8s_minor=1.36 for upgrade drills
 gh run watch "$(gh run list --workflow=cka-lab.yaml -L1 --json databaseId -q '.[0].databaseId')" --exit-status
 cka/lab/scripts/cluster-up.sh                           # ~5 min: kubeadm init + Calico + join
 ssh -i ~/.ssh/linux101.pem ubuntu@<cp-ip>

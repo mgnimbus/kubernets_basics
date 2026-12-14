@@ -6,7 +6,7 @@ The exam has 15–20 tasks in 120 min. Every 30s you save on typing is time you 
 > - The exam is a remote desktop with a bash terminal. Each task tells you to `ssh <host>`; you do the task there, then `exit` back to `base`. Nested ssh isn't supported.
 > - On every task host, `k` and bash completion are preconfigured, along with `yq`, `curl`, `wget` and `man`. Exports and vimrc changes don't carry over between hosts.
 > - `sudo -i` gives you root on any host.
-> - The editors aren't listed, but the instructions describe vi's insert mode, so **learn basic vim** (cards 21–23).
+> - The editors aren't listed, but the instructions describe vi's insert mode, so **learn basic vim**: see [vim-basics.md](vim-basics.md), written for VS Code users.
 
 **Your main in-exam reference:** the [kubectl Quick Reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/), which is allowed during the exam (kubernetes.io/docs). It was last checked on 2026-12-14 and is labelled for v1.37. Most commands in this file come from it, so you'll recognise them when you open it in the exam.
 
@@ -105,7 +105,7 @@ In [FLASHCARDS.md → 00 Terminal Speed](FLASHCARDS.md#00-terminal-speed) (23 ca
 ## Lab
 1. Bring the cluster up by saying "let's start" ([lab/README.md](lab/README.md)).
 2. **Per-host routine.** Do [the per-host routine](#every-shell-the-per-host-routine) on `cp`, then on `w1`, and time each run; the target is under 30s per host. Then practise the fallback: `unalias k; complete -r k`, restore both from memory, and once more by copying from the Quick Reference `#bash` section. **Do this as the warm-up at the start of every lab session.**
-3. **Vim basics (30 min, do this before anything else if vim is new to you).** Run `vimtutor` on the CP node and do lessons 1–2, about 25 min. Then open a Deployment YAML and make 5 edits using only the keys from card 22: change the image, change the replicas, delete the `status:` block, duplicate a container port line, and indent a block. Repeat until you can do all 5 in under 3 min.
+3. **Vim basics (about 45 min, do this before anything else if vim is new to you).** Run `vimtutor` on the CP node (lessons 1–2), then work through [vim-basics.md](vim-basics.md) and its 9 drills. Repeat the drills until the full set takes under 3 min.
 4. **Section-map drill:** have someone call out a need (e.g. "taints on all nodes", "rollback to revision 2", "copy a file out of a pod"). Find the matching Quick Reference section and copy the command in under 15s each, 10 times over.
 5. **Speed drill:** generate YAML for a pod, deployment, svc, job, cronjob, cm and secret with `$do`, all in under 5 min. Write them to `~/drill/`.
 6. **Output drill:** for every row of the Formatting output table, run one command against the lab cluster.
@@ -151,7 +151,7 @@ k cp q0/$(k get po -n q0 -l app=d1 -o jsonpath='{.items[0].metadata.name}'):/etc
 
 ## Done criteria
 - [ ] Per-host routine in under 30s, including restoring the alias and completion from memory
-- [ ] 5 vim YAML edits in under 3 min, no arrow-key hunting
+- [ ] [vim-basics.md](vim-basics.md) drills in under 3 min, no arrow-key hunting
 - [ ] Any Quick Reference section found in under 15s
 - [ ] Quiz 12/14 or better, each item under 1 min
 - [ ] Score logged in [progress.md](progress.md)

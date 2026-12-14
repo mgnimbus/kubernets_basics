@@ -104,6 +104,17 @@ resource "aws_instance" "node" {
   })
   user_data_replace_on_change = true
 
+  dynamic "instance_market_options" {
+    for_each = var.spot_mode == "all" || (var.spot_mode == "workers" && each.value == "worker") ? [1] : []
+    content {
+      market_type = "spot"
+      spot_options {
+        spot_instance_type             = "one-time"
+        instance_interruption_behavior = "terminate"
+      }
+    }
+  }
+
   root_block_device {
     volume_size           = 20
     volume_type           = "gp3"
