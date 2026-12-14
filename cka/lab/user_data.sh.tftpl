@@ -47,15 +47,20 @@ apt-get install -y kubelet kubeadm kubectl
 apt-mark hold kubelet kubeadm kubectl
 systemctl enable kubelet
 
-# Shell niceties for the ubuntu user (exam-style bash)
-cat <<'RC' >>/home/ubuntu/.bashrc
-source <(kubectl completion bash)
-alias k=kubectl
-complete -o default -F __start_kubectl k
-export do="--dry-run=client -o yaml"
-export now="--force --grace-period 0"
+# Mirror the exam task hosts: kubectl alias k + bash completion preconfigured for every
+# interactive bash (incl. root via sudo -i), plus yq/curl/wget/man. Nothing else:
+# $do/$now and ~/.vimrc are typed per host, as in the exam (topic 00).
+apt-get install -y bash-completion curl wget man-db
+curl -fsSL -o /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64
+chmod +x /usr/local/bin/yq
+cat <<'RC' >>/etc/bash.bashrc
+
+# --- exam-like kubectl setup ---
+if command -v kubectl >/dev/null; then
+  source <(kubectl completion bash)
+  alias k=kubectl
+  complete -o default -F __start_kubectl k
+fi
 RC
-printf 'set expandtab tabstop=2 shiftwidth=2 autoindent number\n' >/home/ubuntu/.vimrc
-chown ubuntu:ubuntu /home/ubuntu/.vimrc
 
 touch /var/tmp/cka-prereqs-done

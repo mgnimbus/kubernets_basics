@@ -4,7 +4,7 @@ All flashcards in one place, grouped by topic. Self-test: read the question, ans
 
 | Topic | Cards |
 |---|---|
-| [00 Terminal Speed](#00-terminal-speed) | 20 |
+| [00 Terminal Speed](#00-terminal-speed) | 23 |
 | [01 Architecture and Core Objects](#01-architecture-and-core-objects) | 22 |
 | [02 App Config](#02-app-config) | 23 |
 
@@ -12,15 +12,13 @@ All flashcards in one place, grouped by topic. Self-test: read the question, ans
 
 Topic file: [00-terminal-speed.md](00-terminal-speed.md)
 
-<details><summary>1. What do you type first when the exam starts? (Quick Reference → BASH)</summary>
+<details><summary>1. What do you type when you ssh into each task's host? (Quick Reference → BASH)</summary>
 
+Every task runs on its own host (`ssh <host>`, then `exit` back to `base`). `k` and bash completion are **already set up on those hosts**, but anything you set yourself is **lost on the next host**. Keep it to one line per host:
 ```bash
-alias k=kubectl                                  # usually pre-set; harmless to redo
-complete -o default -F __start_kubectl k         # copy from Quick Reference #bash
-export do="--dry-run=client -o yaml"             # k run x --image=nginx $do > x.yaml
-export now="--force --grace-period 0"            # k delete po x $now
+export do="--dry-run=client -o yaml" now="--force --grace-period 0"
 ```
-If completion itself is missing: `source <(kubectl completion bash)`.
+Only if `k` or completion is missing: `alias k=kubectl; source <(kubectl completion bash); complete -o default -F __start_kubectl k`.
 </details>
 
 <details><summary>2. `--now` vs `--force --grace-period 0`?</summary>
@@ -163,14 +161,45 @@ k logs -l app=web --all-containers
 `k get po --v=6` shows the URLs and status codes. `--v=8` also shows the request and response bodies.
 </details>
 
-<details><summary>19. Copy text in the exam terminal?</summary>
+<details><summary>19. Exam keyboard gotchas?</summary>
 
-Ctrl+Shift+C / Ctrl+Shift+V in the terminal. Plain Ctrl+C/V works in Firefox. Ctrl+W closes the browser tab, so never use it to delete a word in the terminal.
+- Terminal: copy **Ctrl+Shift+C**, paste **Ctrl+Shift+V** (or right-click). Other apps: Ctrl+C / Ctrl+V.
+- **Ctrl+W closes the browser tab.** Use **Ctrl+Alt+W** to delete a word in the terminal.
+- The **Insert key is disabled**, so in vim press `i` to start typing.
+- Ctrl+F in the browser does find-in-page (use it on the docs).
 </details>
 
 <details><summary>20. Which doc sites are allowed?</summary>
 
 kubernetes.io/docs, kubernetes.io/blog, helm.sh/docs, gateway-api.sigs.k8s.io (CKA). You can search within the sites but not open external results.
+</details>
+
+<details><summary>21. Vim survival: open, type, save, quit?</summary>
+
+`vi x.yaml` → press `i` (insert mode) → type → `Esc` → `:wq` + Enter to save and quit. To quit without saving: `Esc`, then `:q!`. If you're unsure which mode you're in, press `Esc` twice.
+</details>
+
+<details><summary>22. Vim: the 10 moves that cover 95% of YAML edits?</summary>
+
+All of these are typed in normal mode (press `Esc` first):
+
+| Keys | Does |
+|---|---|
+| `/text` + Enter, `n` | search, next match |
+| `:42` | go to line 42 (where a YAML error points) |
+| `gg` / `G` | top / bottom of the file |
+| `dd` / `5dd` | delete (cut) 1 / 5 lines |
+| `yy` / `p` | copy a line / paste it below |
+| `u` / `Ctrl+r` | undo / redo |
+| `o` | open a new line below and start typing |
+| `x` | delete one character |
+| `V` + `j`/`k` then `>` / `<` | select lines and shift them right / left |
+| `:set paste` | before pasting from docs; `:set nopaste` after |
+</details>
+
+<details><summary>23. Is nano available in the exam?</summary>
+
+The LF instructions don't say which editors are installed. They do describe vi's insert mode, so plan on **vim**. At the start you can check with `which nano`. If it's there, `export KUBE_EDITOR=nano` makes `k edit` use it, but don't rely on that.
 </details>
 
 ## 01 Architecture and Core Objects

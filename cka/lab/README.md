@@ -54,5 +54,5 @@ etcdctl version                        # client present for topic 11
 ## Notes
 - The security group allows SSH and NodePorts (30000–32767) from your IP only, plus all traffic between nodes.
 - `source_dest_check = false` lets pod traffic route cleanly between nodes.
-- The `ubuntu` user's `.bashrc` already has `k`, completion, `$do` and `$now`. Still practise typing them from memory (topic 00).
+- Nodes match the exam task hosts: `k` and bash completion are preconfigured in `/etc/bash.bashrc` (root included), and `yq`, `curl`, `wget` and `man` are installed. `$do`/`$now` and `~/.vimrc` aren't preloaded. Set them up each session with the per-host routine in topic 00.
 - No LoadBalancer controller is installed, so `type: LoadBalancer` services stay `<pending>`. That's expected on kubeadm and worth knowing.
