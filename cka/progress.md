@@ -6,6 +6,8 @@ Exam facts (verified 2026-12-14, LF/CNCF pages): **k8s v1.37 · 2h · 15–20 ta
 
 ## Topic tracker
 
+Flashcards for every topic: [FLASHCARDS.md](FLASHCARDS.md).
+
 Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80% **and** done-criteria met)
 
 | # | Topic | Domain (weight) | Est. h | Status | Quiz % | Notes / weak spots |

@@ -24,7 +24,8 @@ These two phrases count as the user's explicit confirmation to run the lab workf
 4. Don't commit or push unless asked.
 
 ## Course conventions
-- Topic files `cka/NN-topic.md`: Objectives → Flashcards (`<details>`) → Speed pointers → Lab build → Lab break/fix → Edge cases → Quiz (answers collapsed, 80% pass) → Done criteria.
+- Flashcards live only in `cka/FLASHCARDS.md`, under a `## NN Title` section per topic (plus a row in its index table). The topic file's `## Flashcards` section holds just a link to that section.
+- Topic files `cka/NN-topic.md`: Objectives → Flashcards (link) → Speed pointers → Lab build → Lab break/fix → Edge cases → Quiz (answers collapsed, 80% pass) → Done criteria.
 - Each quiz must run top-to-bottom in a fresh namespace. State-changing items (quotas, default-deny netpol, taints, cordon, etcd restore, upgrades) go last, and each one gets a cleanup line.
 - Exam facts verified 2026-12-14: k8s v1.37, 2h, 15–20 tasks, killer.sh 2 × 36h. Re-verify version-sensitive commands against kubernetes.io before writing them.
 - Kustomize is in CKA scope; cover it despite the global no-Kustomize default.

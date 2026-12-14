@@ -25,7 +25,10 @@ Cover Helm, Kustomize, Gateway API and CRDs/operators.
 LAB: kubeadm on EC2 (1 CP + 2 workers), plain Terraform under cka/lab/, created and torn down
 per session. Show the AWS profile/region; never apply/destroy without my confirmation.
 
-PER TOPIC FILE (NN-topic.md): Objectives; Flashcards (15–30 Q/A in <details>); Speed
+FLASHCARDS: all cards go in cka/FLASHCARDS.md, one '## NN Title' section per topic
+(15–30 Q/A in <details>); the topic file links to its section.
+
+PER TOPIC FILE (NN-topic.md): Objectives; Flashcards link; Speed
 pointers (imperative commands, YAML skeletons, docs URLs); Lab build; Lab break/fix
 (failure injection); Edge cases; Quiz at the end (10–15 recall + timed hands-on tasks,
 answers collapsed, 80% pass); Done criteria. Fenced code with bash/yaml tags.

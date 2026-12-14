@@ -2,96 +2,50 @@
 
 The exam has 15–20 tasks in 120 min. Every 30s you save on typing is time you can spend verifying.
 
-> The exam terminal is **bash** on a remote Linux desktop, not your zsh/WezTerm. Practice these habits in bash on the lab CP node so they're automatic.
+> The exam terminal is **bash** on a remote Linux desktop, not your zsh/WezTerm. Practise these habits in bash on the lab CP node so they're automatic.
+
+**Your main in-exam reference:** the [kubectl Quick Reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/), which is allowed during the exam (kubernetes.io/docs). It was last checked on 2026-12-14 and is labelled for v1.37. Most commands in this file come from it, so you'll recognise them when you open it in the exam.
 
 ## Objectives
-- Set up the shell in under 60s at the start of the exam.
+- Set up the shell in under 60s at the start of the exam, copying from the Quick Reference if you need to.
+- Know which Quick Reference section holds what, so you can jump to it in under 15s.
 - Generate any common manifest imperatively rather than typing YAML.
-- Find the right docs page in under 30s.
+- Pull any field with jsonpath or custom-columns without trial and error.
 - Never run a task in the wrong context or namespace.
+
+## Quick Reference: section map
+
+Open the page and use **Ctrl+F** for the anchor text, or append the `#anchor` to the URL.
+
+| Section (`#anchor`) | Grab it for |
+|---|---|
+| Kubectl autocomplete (`#bash`) | the alias and completion lines at exam start |
+| Kubectl context and configuration (`#kubectl-context-and-configuration`) | `use-context`, `set-context --current --namespace`, kubeconfig jsonpath |
+| Creating objects (`#creating-objects`) | heredoc `apply -f - <<EOF`, multi-object YAML |
+| Viewing and finding resources (`#viewing-and-finding-resources`) | `--sort-by`, `--field-selector`, jsonpath, custom-columns, events |
+| Updating resources (`#updating-resources`) | `set image`, `rollout history/undo/status/restart`, `label`/`annotate` |
+| Patching resources (`#patching-resources`) | merge vs json patch, `--subresource=scale` |
+| Editing resources (`#editing-resources`) | `KUBE_EDITOR` |
+| Scaling resources (`#scaling-resources`) | `scale --current-replicas` |
+| Deleting resources (`#deleting-resources`) | `--now`, delete by label, `--all` |
+| Interacting with running Pods (`#interacting-with-running-pods`) | `logs --previous`, `-c`, `exec`, `debug`, `top`, `port-forward` |
+| Copying files (`#copying-files-and-directories-to-and-from-containers`) | `kubectl cp` and the tar fallback |
+| Deployments and Services (`#interacting-with-deployments-and-services`) | `logs deploy/x`, `exec deploy/x` |
+| Nodes and cluster (`#interacting-with-nodes-and-cluster`) | `cordon`/`drain`/`uncordon`, `taint`, the taints custom-columns view, `debug node/` |
+| Formatting output (`#formatting-output`) | the `-o` table: `name`, `wide`, `jsonpath`, `custom-columns`, `go-template` |
+| Verbosity (`#kubectl-output-verbosity-and-debugging`) | `--v=6` shows the API calls, `--v=8` the request bodies |
 
 ## Flashcards
 
-<details><summary>What do you type first when the exam starts?</summary>
-
-```bash
-alias k=kubectl                       # usually pre-set; harmless to redo
-export do="--dry-run=client -o yaml"  # k run x --image=nginx $do > x.yaml
-export now="--force --grace-period 0" # k delete po x $now
-complete -o default -F __start_kubectl k   # only if completion for k is missing
-```
-</details>
-
-<details><summary>Minimal ~/.vimrc for YAML?</summary>
-
-```vim
-set expandtab tabstop=2 shiftwidth=2 autoindent number
-```
-`:set paste` before pasting from the docs (stops auto-indent from doubling up); `:set nopaste` after.
-</details>
-
-<details><summary>How do you switch context and namespace safely?</summary>
-
-```bash
-k config use-context <ctx>                     # copy it from the task header, every task
-k config set-context --current --namespace=<ns> # or pass -n <ns> on every command (preferred)
-k config current-context
-```
-</details>
-
-<details><summary>Fastest way to get the field path for e.g. a toleration?</summary>
-
-`k explain pod.spec.tolerations` · recursive view: `k explain pod.spec --recursive | less`
-</details>
-
-<details><summary>Generate pod / deploy / svc / job / cronjob / cm / secret YAML?</summary>
-
-```bash
-k run web --image=nginx --port=80 $do
-k create deploy web --image=nginx --replicas=3 $do
-k expose deploy web --port=80 --target-port=8080 --type=NodePort $do
-k create job j1 --image=busybox $do -- sh -c 'echo hi'
-k create cronjob c1 --image=busybox --schedule='*/5 * * * *' $do -- date
-k create cm app --from-literal=K=V --from-file=app.conf $do
-k create secret generic db --from-literal=PASS=x $do
-```
-</details>
-
-<details><summary>Run a throwaway debug pod for network tests?</summary>
-
-`k run tmp --rm -it --restart=Never --image=busybox:1.36 -- sh` (`wget -qO- svc:port`, `nslookup svc`). For curl use `--image=curlimages/curl`; for full tools use `nicolaka/netshoot`.
-</details>
-
-<details><summary>How do you edit a field that can't be changed in place on a pod?</summary>
-
-`k edit po x`. Saving fails and writes a copy to `/tmp/kubectl-edit-*.yaml`. Then `k replace -f /tmp/kubectl-edit-xxx.yaml --force`, which deletes and recreates the pod.
-</details>
-
-<details><summary>Get just one field, or watch something change?</summary>
-
-`k get po x -o jsonpath='{.status.podIP}'` · `k get po -w` · `k get po -o wide --show-labels`
-</details>
-
-<details><summary>Sort and filter output?</summary>
-
-`k get po -A --sort-by=.metadata.creationTimestamp` · `k get po --field-selector status.phase=Running` · `-l app=web`
-</details>
-
-<details><summary>Copy text in the exam terminal?</summary>
-
-Ctrl+Shift+C / Ctrl+Shift+V in the terminal. Plain Ctrl+C/V works in Firefox. Ctrl+W closes the browser tab, so never use it to delete a word in the terminal.
-</details>
-
-<details><summary>Which doc sites are allowed?</summary>
-
-kubernetes.io/docs, kubernetes.io/blog, helm.sh/docs, gateway-api.sigs.k8s.io (CKA). You can search within the sites but not open external results.
-</details>
+In [FLASHCARDS.md → 00 Terminal Speed](FLASHCARDS.md#00-terminal-speed) (20 cards). Do them before the lab, and again before the quiz.
 
 ## Docs navigation: pages to know cold
 
 | Need | kubernetes.io path / search term |
 |---|---|
-| kubectl cheat sheet | `/docs/reference/kubectl/quick-reference/` |
+| kubectl Quick Reference | `/docs/reference/kubectl/quick-reference/` |
+| kubectl command reference (every flag) | `/docs/reference/kubectl/generated/` → pick the command |
+| JSONPath syntax | search "jsonpath support" |
 | PV/PVC YAML | search "persistent volumes" |
 | NetworkPolicy YAML | search "network policies" |
 | Ingress YAML | search "ingress" |
@@ -102,12 +56,14 @@ kubernetes.io/docs, kubernetes.io/blog, helm.sh/docs, gateway-api.sigs.k8s.io (C
 | Gateway API | gateway-api.sigs.k8s.io → Guides → HTTP routing |
 
 ## Lab
-1. In `lab/`, bring the cluster up (see [lab/README.md](lab/README.md)).
-2. On the CP node: set up the aliases and `~/.vimrc` from memory, then time yourself. The target is under 60s.
-3. Speed drill: generate YAML for a pod, deployment, svc, job, cronjob, cm and secret with `$do` in under 5 min total.
+1. Bring the cluster up by saying "let's start" ([lab/README.md](lab/README.md)).
+2. On the CP node, open a clean shell with `env -i HOME=$HOME TERM=$TERM PATH=$PATH bash --norc`. Set up the aliases, completion and `~/.vimrc` from memory and time yourself; the target is under 60s. Then do it again by copying from the Quick Reference `#bash` section.
+3. **Section-map drill:** have someone call out a need (e.g. "taints on all nodes", "rollback to revision 2", "copy a file out of a pod"). Find the matching Quick Reference section and copy the command in under 15s each, 10 times over.
+4. **Speed drill:** generate YAML for a pod, deployment, svc, job, cronjob, cm and secret with `$do`, all in under 5 min. Write them to `~/drill/`.
+5. **Output drill:** for every row of the Formatting output table, run one command against the lab cluster.
 
 ## Quiz
-Target: each item under 1 min.
+Target: each item under 1 min. Run the items in order.
 
 1. Generate pod `p1` (image `nginx:1.27`, label `tier=fe`) YAML into `p1.yaml`, then create the pod from that file.
 2. Create deployment `d1` with 2 replicas of `httpd`, in namespace `q0` (create the ns too).
@@ -119,6 +75,10 @@ Target: each item under 1 min.
 8. Test the service from a throwaway pod and print the HTML.
 9. List all pods in all namespaces, sorted by restart count.
 10. What's the kubernetes.io page for an etcd snapshot?
+11. Show every node with its taint keys and effects in columns. Find the command on the Quick Reference instead of typing it.
+12. Write the image of every pod in `kube-system` (pod name + image) to `/tmp/images.txt` using custom-columns.
+13. Scale `d1` to 3 replicas **only if** it currently has 2, in one command.
+14. Copy `/etc/hostname` from a `d1` pod to `/tmp/d1-hostname` locally. If `kubectl cp` fails, use the fallback.
 
 <details><summary>Answers</summary>
 
@@ -133,9 +93,16 @@ k set image po/p1 p1=nginx:1.28                                                #
 k run tmp --rm -it --restart=Never --image=busybox:1.36 -n q0 -- wget -qO- d1:8080   # 8
 k get po -A --sort-by='.status.containerStatuses[0].restartCount'              # 9
 # 10: "Operating etcd clusters for Kubernetes" → /docs/tasks/administer-cluster/configure-upgrade-etcd/
+k get nodes -o='custom-columns=NodeName:.metadata.name,TaintKey:.spec.taints[*].key,TaintValue:.spec.taints[*].value,TaintEffect:.spec.taints[*].effect'   # 11
+k get po -n kube-system -o custom-columns='NAME:.metadata.name,IMAGE:.spec.containers[*].image' > /tmp/images.txt   # 12
+k scale --current-replicas=2 --replicas=3 deploy/d1 -n q0                      # 13
+k cp q0/$(k get po -n q0 -l app=d1 -o jsonpath='{.items[0].metadata.name}'):/etc/hostname /tmp/d1-hostname \
+  || k exec -n q0 deploy/d1 -- cat /etc/hostname > /tmp/d1-hostname            # 14
 ```
 </details>
 
 ## Done criteria
 - [ ] Shell setup typed from memory in under 60s
-- [ ] Quiz items under 1 min each, 9/10 or better
+- [ ] Any Quick Reference section found in under 15s
+- [ ] Quiz 12/14 or better, each item under 1 min
+- [ ] Score logged in [progress.md](progress.md)
