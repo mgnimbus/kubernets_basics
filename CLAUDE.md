@@ -30,8 +30,20 @@ These two phrases count as the user's explicit confirmation to run the lab workf
 - Flashcards live only in `cka/FLASHCARDS.md`, under a `## NN Title` section per topic (plus a row in its index table). The topic file's `## Flashcards` section holds just a link to that section.
 - Flashcards are a **topic recap the user reads daily**, not a test: one card per concept section, in lesson order, starting with an "NN at a glance" card. The back has 1–2 bullets, the minimal YAML or key commands from that section, the ⚠️ gotcha, and a link to the section. No new facts. Scenarios and trick questions go in the quiz or the challenge.
 - **Challenge gate:** every topic gets a sealed `cka/challenge/NN-challenge.md` (with `NN-setup.sh`/`NN-reset.sh` for fault injection, and a separate `NN-challenge-key.md`), written with the topic at `/effort high`. Rules: 90% pass, one total time limit at exam pace, exam-allowed docs only (kubernetes.io/docs, kubernetes.io/blog, helm.sh/docs, gateway-api.sigs.k8s.io), ~20% of items from earlier topics, at least one stacked-fault task, and an answer counts only when its verify command proves it. On a fail, write a `-b` variant; never reuse the same questions. **Outside the writing session that authors them, don't open, read or quote `cka/challenge/*` until the user says they're starting the gate, and open the key only after they say time is up.**
+- **Drill faults are sealed too:** everything in `cka/lab/drills/` shows the user the test. Run the scripts, but don't open, read or quote them outside the writing session that authors them.
+- **Keep both sealed folders out of every search and diff,** in every session:
+  - recursive searches: `grep -r --exclude-dir=challenge --exclude-dir=drills …`
+  - `git show`, `git diff` and `git log -p`: add `-- . ':(exclude,glob)**/challenge/**' ':(exclude,glob)**/drills/**'`
+  - in a review, judge the gate from these rules, the file names and the challenge log, and say that the content wasn't reviewed.
 - Topic files `cka/NN-topic.md`: header (with a `Lab-verified:` line) → Objectives → Flashcards (link) → Mental model → concept sections → Lab build (a `Verify:` line per step) → Lab break/fix (each fix in its own `<details>`) → Edge cases → Quiz (one collapsed answer per item, 80% pass) → Done criteria (incl. the challenge gate).
-- **Concept sections** match `k8s_basics.md` (the style benchmark; don't edit it): `## <Object>` → 3–5 bullets (what it is, how it behaves, the rule that bites) → one minimal, valid, block-style YAML manifest → a progressive `kubectl` block (imperative create → `$do` > file → edit → apply → inspect → scale/update → delete) with short inline comments. No filler prose.
+- **Concept sections** (`## <Object or concept>`): someone who has forgotten the topic can do every task in the section without opening the docs. The depth benchmarks are `k8s_basics.md` (don't edit it) and `cka/00-terminal-speed.md`: match their most detailed sections. Length follows the concept, with no bullet or line cap. Parts, in this order:
+  1. an opening of 1–3 sentences: what it is and the problem it solves;
+  2. bullets: behaviour, defaults, limits, and the rule that bites (⚠️);
+  3. one `### <way to use it>` per variant the user must be able to do: when to choose it, a complete valid block-style example, **Result:**, and **Fails when:** or **Doesn't do:**. A concept with one form gets one example and no `###`;
+  4. `### Commands`, a progressive `kubectl` block (imperative create → `$do` > file → edit → apply → inspect → scale/update → delete) with short inline comments and expected results;
+  5. a field table when three or more fields are easy to confuse.
+
+  No padding: no history, no repeated points, no line-by-line retelling of a manifest.
 - Draft topics, quizzes and cards with the `learning-curriculum` skill (`~/.claude/skills/learning-curriculum/`); this file's rules win where they differ.
 - Each quiz must run top-to-bottom in a fresh namespace. State-changing items (quotas, default-deny netpol, taints, cordon, etcd restore, upgrades) go last, and each one gets a cleanup line.
 - Exam facts verified 2026-12-14: k8s v1.37, 2h, 15–20 tasks, killer.sh 2 × 36h. Re-verify version-sensitive commands against kubernetes.io before writing them.
