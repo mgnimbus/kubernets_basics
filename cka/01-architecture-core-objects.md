@@ -6,7 +6,7 @@ Back to: [Progress](progress.md) · [Flashcards](FLASHCARDS.md#01-architecture-a
 
 **Docs to know:** Concepts → Overview → Components · Workloads → Pods / ReplicaSet / Deployments · Overview → Namespaces, Labels and Selectors · [kubectl Quick Reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/)
 
-**Lab-verified:** not yet (offline checks: yq parse, `bash -n`, 2026-12-14). Run every block on the lab and note anything that differs.
+**Lab-verified:** not yet (offline checks: yq parse, `bash -n`, field names through `kubectl`, 2026-12-22). Run every block on the lab and note anything that differs.
 
 **Setup:** the examples use namespace `app`: run `k create ns app` once per lab.
 
@@ -37,32 +37,63 @@ kubectl ──► kube-apiserver ──► authn ► authz (RBAC) ► mutating a
 
 ## Cluster components
 
-- **Control plane:** kube-apiserver (REST API, authn/authz/admission, the only etcd client), etcd (all cluster state), kube-scheduler (picks a node), kube-controller-manager (the reconcile loops: Deployment, ReplicaSet, Node, EndpointSlice, ServiceAccount, Job, …).
-- **Every node:** kubelet (systemd service, not a pod), the container runtime (containerd via CRI), kube-proxy (DaemonSet that programs iptables/IPVS for Services), the CNI agent (DaemonSet, e.g. `calico-node`).
-- cloud-controller-manager talks to a cloud for load balancers, routes and node lifecycle. The kubeadm lab doesn't run one.
-- If the scheduler is down, nothing new is scheduled, but running pods keep running.
+A cluster is a set of small programs that each do one job and talk only through the apiserver. If you know which program does which job, and how it runs, a symptom tells you which one to look at.
 
-| Component | Runs as (kubeadm) | Where |
-|---|---|---|
-| kube-apiserver, etcd, kube-scheduler, kube-controller-manager | static pods | control-plane node, `/etc/kubernetes/manifests/` |
-| kubelet, containerd | systemd services | every node |
-| kube-proxy, CNI agent | DaemonSets in `kube-system` | every node |
-| CoreDNS | Deployment in `kube-system` | any node |
+- **Control plane:** kube-apiserver (REST API, authn/authz/admission, the only etcd client), etcd (all cluster state), kube-scheduler (picks a node), kube-controller-manager (the reconcile loops: Deployment, ReplicaSet, Node, EndpointSlice, ServiceAccount, Job, …).
+- **Every node:** kubelet (systemd service, not a pod), the container runtime (containerd via CRI), kube-proxy (DaemonSet that programs the Service rules), the CNI agent (DaemonSet, e.g. `calico-node`).
+- kube-proxy uses iptables by default. nftables is the newer mode; IPVS is deprecated (kubernetes.io for v1.37, checked 2026-12-22).
+- cloud-controller-manager talks to a cloud for load balancers, routes and node lifecycle. The kubeadm lab doesn't run one.
+- ⚠️ Running pods survive a control-plane outage. What stops is change: no scheduling, no scaling, no replacing of failed pods.
+
+| Component | Runs as (kubeadm) | Where | Read its logs with |
+|---|---|---|---|
+| kube-apiserver, etcd, kube-scheduler, kube-controller-manager | static pods | control-plane node, `/etc/kubernetes/manifests/` | `k logs -n kube-system <pod>`; `sudo crictl logs` when the apiserver is down |
+| kubelet, containerd | systemd services | every node | `sudo journalctl -u kubelet` |
+| kube-proxy, CNI agent | DaemonSets in `kube-system` | every node | `k logs -n kube-system <pod>` |
+| CoreDNS | Deployment in `kube-system` | any node | `k logs -n kube-system -l k8s-app=kube-dns` |
+
+### What you see when one is down
+
+Use this table backwards: start from the symptom.
+
+| Down | Symptom |
+|---|---|
+| kube-apiserver | every `k` command fails: `The connection to the server … was refused` |
+| etcd | the apiserver fails with it: timeouts, or it restarts in a loop |
+| kube-scheduler | new pods stay `Pending` with **no events** |
+| kube-controller-manager | a new Deployment gets no ReplicaSet, scaling does nothing, deleted pods aren't replaced |
+| kubelet on one node | the node goes `NotReady` after about a minute; its pods can't be changed |
+| kube-proxy on one node | Service changes don't reach that node; old rules keep working |
+| CNI agent | new pods stay in `ContainerCreating` with `FailedCreatePodSandBox` |
+| CoreDNS | names don't resolve, IP addresses still work |
+
+### Commands
 
 ```bash
+k get no -o wide                             # all Ready, same version
 k get po -n kube-system -o wide              # control-plane pods are suffixed with the node name
 k get ds,deploy -n kube-system               # kube-proxy, calico-node, coredns
 ls /etc/kubernetes/manifests/                # on cp: the static pod manifests
-systemctl status kubelet --no-pager          # on any node
+systemctl status kubelet --no-pager          # on any node: active (running)
+sudo journalctl -u kubelet -n 30 --no-pager  # its last log lines
 sudo crictl ps --name kube-apiserver         # the container behind the pod, seen by the runtime
+sudo crictl ps -a | grep -v Running          # exited containers, when k doesn't work
+k get --raw='/readyz?verbose'                # the apiserver's own health checks, etcd included
 ```
 
 ## Static pods
 
-- The kubelet runs them straight from files in `staticPodPath` (`/etc/kubernetes/manifests/` on kubeadm). No scheduler or controller is involved.
-- The kubeadm control plane runs this way: edit a manifest and the kubelet recreates that pod.
+A static pod is started by one kubelet from a file on its node, without the apiserver, scheduler or any controller. That's how kubeadm solves the chicken-and-egg problem: the control plane itself runs this way.
+
+- The kubelet watches `staticPodPath` (`/etc/kubernetes/manifests/` on kubeadm). Add a file and the pod starts; change it and the pod is recreated; remove it and the pod stops.
 - The apiserver shows a read-only **mirror pod** named `<pod>-<node>` whose `ownerReferences` kind is `Node`.
 - ⚠️ `k delete` on a mirror pod does nothing lasting; the kubelet recreates it. Remove the file to stop it.
+- The file must be a plain Pod, not a Deployment. It can't use a ServiceAccount, ConfigMap or Secret, because the kubelet can't rely on the apiserver.
+- It always runs on the node that holds the file, so `ssh` to the right node first.
+
+### Run your own
+
+Use it when a task says "static pod", or "a pod managed by the kubelet on node X".
 
 ```yaml
 # /etc/kubernetes/manifests/static-web.yaml
@@ -77,21 +108,51 @@ spec:
       image: nginx:1.27
 ```
 
+**Result:** within about 20 seconds `k get po -n default` shows `static-web-cp`, `Running`, with the node name added.
+
+**Fails when:** the YAML is invalid. No pod appears and kubectl shows nothing; the parse error is only in `sudo journalctl -u kubelet`. If a valid file is ignored, check that `staticPodPath` really is the directory you wrote to.
+
+### Change a control-plane component
+
+Use it to add an apiserver flag or fix a broken manifest. You edit the file; there's nothing to apply.
+
+```bash
+sudo cp /etc/kubernetes/manifests/kube-scheduler.yaml /root/                 # back up OUTSIDE the directory
+sudo vim /etc/kubernetes/manifests/kube-scheduler.yaml                       # saving restarts it
+sudo crictl ps --name kube-scheduler                                         # new container, age in seconds
+k get po -n kube-system -l component=kube-scheduler                          # Running again
+```
+
+**Result:** the kubelet recreates that pod, usually within a minute. For the apiserver, `k` fails until it's back.
+
+**Fails when:** a flag or path is wrong. The container exits again and again: `sudo crictl ps -a --name kube-scheduler` lists it as `Exited`, and `sudo crictl logs <id>` says why. ⚠️ Don't leave the backup in the manifests directory: the kubelet reads every file there except dotfiles, so it would run the copy too.
+
+### Commands
+
 ```bash
 sudo grep staticPodPath /var/lib/kubelet/config.yaml                     # find the directory
 systemctl cat kubelet                                                    # or: ps aux | grep kubelet, look for --config
 k run static-web --image=nginx:1.27 -n default $do | sudo tee /etc/kubernetes/manifests/static-web.yaml
 k get po static-web-cp -n default                                        # the mirror pod
 k get po static-web-cp -n default -o jsonpath='{.metadata.ownerReferences[0].kind}'   # Node
+k delete po static-web-cp -n default                                     # comes back with a new AGE
 sudo rm /etc/kubernetes/manifests/static-web.yaml                        # the only real delete
 ```
 
 ## Pod
 
-- One or more containers that share a network namespace (one IP, `localhost` between them), IPC and volumes. Kubernetes manages pods, not containers.
-- `restartPolicy`: `Always` (default; the only value Deployments, ReplicaSets and DaemonSets accept), `OnFailure` or `Never` (Jobs need one of these two).
-- `command` overrides the image ENTRYPOINT, `args` overrides CMD. With `k run`, everything after `--` becomes **args**; add `--command` to make it the command.
-- ⚠️ busybox exits at once without a long-running command, so the pod ends `Completed` or `CrashLoopBackOff`.
+A pod is the smallest thing Kubernetes runs: one or more containers that are always placed on the same node and share an address. Everything else (Deployments, Jobs, DaemonSets) only creates pods for you.
+
+- Containers in a pod share a network namespace (one IP, `localhost` between them), IPC and volumes.
+- A bare pod isn't replaced if it's deleted or its node dies. That's a controller's job.
+- `restartPolicy`: `Always` (default; the only value Deployments, ReplicaSets and DaemonSets accept), `OnFailure` or `Never` (Jobs need one of these two). Restarts happen on the same node, with a growing delay: 10s, 20s, 40s, up to 5 minutes.
+- `imagePullPolicy` defaults to `Always` for `:latest` or no tag, and to `IfNotPresent` for any other tag.
+- ⚠️ Most of `spec` can't change on a running pod. The main exceptions are `containers[*].image`, extra `tolerations`, and resources through the `resize` subresource. For the rest, use [`replace --force`](#create-apply-replace).
+- `containerPort` is only documentation. It opens nothing, and leaving it out blocks nothing.
+
+### A pod that keeps running
+
+Use it for a server you want to test. For anything real, use a Deployment.
 
 ```yaml
 apiVersion: v1
@@ -110,37 +171,155 @@ spec:
         - containerPort: 80
 ```
 
+**Result:** `k get po web -n app -o wide` shows `READY 1/1`, `Running`, a pod IP and the node. From any pod or node, `curl <pod-ip>` returns the nginx page.
+
+**Fails when:** the image is wrong (`ErrImagePull`, `ImagePullBackOff`), or the program exits. ⚠️ busybox exits at once without a long-running command, so the pod ends `Completed` or `CrashLoopBackOff`.
+
+### A pod that runs once and stops
+
+Use it for a one-off command: a check, a migration, a script.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: once
+  namespace: app
+spec:
+  restartPolicy: Never           # pod level, beside containers
+  containers:
+    - name: once
+      image: busybox:1.36
+      command: ["sh", "-c", "echo done"]
+```
+
+**Result:** `STATUS` ends as `Completed`, `READY 0/1`, and `k logs once -n app` prints `done`.
+
+**Fails when:** the command exits non-zero. What you see depends on the policy:
+
+| `restartPolicy` | Exit 0 | Exit 1 |
+|---|---|---|
+| `Always` | restarts, `CrashLoopBackOff` | restarts, `CrashLoopBackOff` |
+| `OnFailure` | `Completed` | restarts, `CrashLoopBackOff` |
+| `Never` | `Completed` | `Error`, no restart |
+
+### Commands
+
 ```bash
-k run web --image=nginx:1.27 -l app=web,tier=fe --port=80 -n app           # imperative
+k run web --image=nginx:1.27 -l app=web,tier=fe --port=80 -n app            # imperative
 k run web --image=nginx:1.27 -l app=web,tier=fe --port=80 -n app $do > web.yaml
 k apply -f web.yaml
+k run once --image=busybox:1.36 --restart=Never -n app -- echo done         # Never; without the flag: Always
 k run sleeper --image=busybox:1.36 -n app -- sleep 3600                     # sets args
 k run sleeper-cmd --image=busybox:1.36 -n app --command -- sleep 3600       # sets command
 k get po -n app -o wide                                                     # node and pod IP
 k get po -A --field-selector spec.nodeName=w1                               # everything on one node
 k exec -it web -n app -- sh
-k delete po web -n app $now                                                 # skip the grace period
+k set image po/web web=nginx:1.28 -n app                                    # container name = image; RESTARTS goes to 1
+k delete po web -n app $now                                                 # skip the grace period (default 30s)
 ```
 
 ## Labels, selectors and annotations
 
-- Labels are short identifying key/values. Selectors match on labels only: Services, ReplicaSets, Deployments and `-l` all use them.
-- Equality (`app=web`, `tier!=db`) and set-based (`env in (prod,stg)`, `!canary`) selectors; several terms are ANDed.
-- Annotations hold non-identifying metadata (`kubernetes.io/change-cause`, tool config). Nothing selects on them.
+Kubernetes objects don't hold lists of each other. A Service or a Deployment finds its pods by their labels, so a wrong label is enough to break a working app.
+
+- Labels are short identifying key/values (value: up to 63 characters). Services, ReplicaSets, Deployments, NetworkPolicies and `-l` select on them.
+- Several terms are ANDed. There is no OR between keys; `in (a,b)` is an OR between values of one key.
+- Annotations hold non-identifying metadata (`kubernetes.io/change-cause`, tool config) and can be long. Nothing selects on them.
+- ⚠️ Labels on a Deployment itself (`metadata.labels`) aren't the pods' labels. Those are in `spec.template.metadata.labels`, and a Service needs the second set.
+- ⚠️ Changing a pod's label takes effect at once: it can leave its Service or its ReplicaSet.
+
+### Put labels and annotations on an object
 
 ```yaml
+apiVersion: v1
+kind: Pod
 metadata:
+  name: labelled
+  namespace: app
   labels:
     app: web
     env: prod
   annotations:
     kubernetes.io/change-cause: "bump to 1.28"
+spec:
+  containers:
+    - name: web
+      image: nginx:1.27
 ```
+
+**Result:** `k get po labelled -n app --show-labels` ends with `app=web,env=prod`. Annotations show up only in `describe` and `-o yaml`.
+
+**Fails when:** you change an existing value without `--overwrite`: `error: 'env' already has a value (prod), and --overwrite is false`.
+
+### Select with `-l`
+
+Use it to list, delete or read logs for a group of objects.
+
+| `-l` value | Matches objects where |
+|---|---|
+| `app=web` | `app` is `web` |
+| `tier!=db` | `tier` isn't `db`, **or there is no `tier` at all** |
+| `app=web,env=prod` | both are true |
+| `'env in (prod,stg)'` | `env` is one of the two |
+| `'env notin (dev)'` | `env` isn't `dev`, or is absent |
+| `canary` | the key exists |
+| `'!canary'` | the key doesn't exist |
+
+**Fails when:** nothing matches. You get `No resources found`, not an error, so check the spelling with `--show-labels`. Quote anything with `!`, spaces or brackets, or the shell changes it.
+
+### Select in a manifest
+
+Use `matchLabels` for plain equality, and `matchExpressions` when you need a list or "key exists". A Service takes only a plain map.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: picky
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: picky
+    matchExpressions:                # ANDed with matchLabels
+      - key: track
+        operator: In                 # In, NotIn, Exists, DoesNotExist
+        values: ["stable", "canary"]
+  template:
+    metadata:
+      labels:
+        app: picky
+        track: stable                # must satisfy both parts
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: picky
+  namespace: app
+spec:
+  selector:
+    app: picky                       # no matchLabels here
+  ports:
+    - port: 80
+```
+
+**Result:** `k get endpointslices -l kubernetes.io/service-name=picky -n app` lists the pod's IP.
+
+**Fails when:** the Service selector doesn't match the pod labels. The Service exists and has a ClusterIP, but its endpoints are empty and connections are refused. It's the first thing to check when a Service "doesn't work".
+
+### Commands
 
 ```bash
 k label po web env=prod -n app
 k label po web env=stg --overwrite -n app            # change a value
 k label po web env- -n app                           # remove the key
+k label po --all env=dev -n app                      # every pod in the namespace
 k label no w1 disk=ssd                               # nodes are cluster-scoped: no -n
 k get po -n app -L app,tier                          # labels as columns
 k get po -n app --show-labels
@@ -148,14 +327,20 @@ k get po -n app -l 'app=web,tier!=db'
 k get po -n app -l 'env in (prod,stg)'
 k get po -n app -l '!canary'                         # key absent
 k annotate deploy web kubernetes.io/change-cause="bump to 1.28" -n app
+k get deploy web -n app -o jsonpath='{.spec.selector.matchLabels}'   # what a Deployment selects on
 ```
 
 ## ReplicaSet
 
-- Keeps N pods matching its selector running. You almost never create one directly: a Deployment manages them.
-- It **adopts** any existing pod that matches its selector and has no controller owner, so it may create fewer new pods than `replicas`.
-- Removing the label from one of its pods orphans that pod, and the ReplicaSet creates a replacement.
+A bare pod is gone when it's deleted or its node fails. A ReplicaSet keeps N copies running by counting the pods that match its selector and creating or deleting the difference. You almost never create one directly: a Deployment manages them.
+
+- It only counts. It doesn't check that the pods it finds came from its own template.
+- It **adopts** any existing pod that matches its selector and has no controller owner, so it may create fewer new pods than `replicas`. If there are already too many, it deletes the extra ones.
+- ⚠️ Changing its template (e.g. the image) doesn't touch existing pods. Only a Deployment rolls them.
+- The selector is immutable and must match the template labels.
 - There is no `k create rs` generator: generate a Deployment, change `kind`, and delete `strategy` and `status`.
+
+### Keep N copies running
 
 ```yaml
 apiVersion: apps/v1
@@ -178,21 +363,50 @@ spec:
           image: nginx:1.27
 ```
 
+**Result:** `k get rs orphan-rs -n app` shows `DESIRED 3`, `CURRENT 3`, `READY 3`. Delete a pod and a new one appears within seconds.
+
+**Fails when:** pods can't be created (quota, a missing ServiceAccount). `CURRENT` stays low, there is no failing pod to look at, and `k describe rs orphan-rs -n app` shows `FailedCreate`.
+
+### Adopt a pod, or take one out
+
+Use it to understand odd pod counts, or to pull a broken pod out of service and keep it for debugging.
+
+```bash
+k run orphan --image=nginx:1.27 -l app=orphan -n app      # a bare pod that matches the selector
+k apply -f rs.yaml                                        # creates 2 pods, not 3
+k get po orphan -n app -o jsonpath='{.metadata.ownerReferences[0].name}'   # orphan-rs: adopted
+k label po orphan app- -n app                             # take it out: it keeps running, without an owner
+k get po -n app -L app                                    # 3 with the label, plus the orphan without it
+```
+
+**Result:** the ReplicaSet is back at 3 pods within seconds, and `orphan` stays until you delete it.
+
+**Doesn't do:** adopt a pod that another controller owns.
+
+### Commands
+
 ```bash
 k create deploy orphan-rs --image=nginx:1.27 --replicas=3 -n app $do > rs.yaml
-vim rs.yaml                                          # kind: ReplicaSet; remove strategy and status
+vim rs.yaml                                          # kind: ReplicaSet; remove strategy and status; labels app: orphan
 k apply -f rs.yaml
 k get rs,po -n app -w                                # watch it in a second pane
+k describe rs orphan-rs -n app                       # events: SuccessfulCreate, FailedCreate
 k scale rs orphan-rs --replicas=5 -n app
-k label po "$POD" app- -n app                        # POD = one of its pods: orphaned, the RS replaces it
 k delete rs orphan-rs -n app                         # also deletes its pods
+# k delete rs orphan-rs -n app --cascade=orphan      # deletes only the ReplicaSet, keeps the pods
 ```
 
 ## Deployment
 
-- Manages ReplicaSets, which manage Pods. A template change creates a new ReplicaSet and rolls pods over (default `RollingUpdate`).
+A ReplicaSet keeps pods running but can't update them. A Deployment adds that: every change to the pod template gets a new ReplicaSet, and the pods move over step by step, so you can also go back.
+
+- Deployment → ReplicaSet → Pods. The names show it: `web` → `web-6d4b9c7f5b` → `web-6d4b9c7f5b-x2k8p`.
+- Only a change under `spec.template` starts a rollout. Scaling doesn't.
+- Default strategy `RollingUpdate`, with `maxSurge` and `maxUnavailable` both 25%. Old ReplicaSets are kept at 0 pods for rollback (10 by default).
 - ⚠️ `spec.selector` is immutable and must match `spec.template.metadata.labels`, or the apiserver rejects the object.
-- Scale with `k scale`; autoscaling (`k autoscale`) needs metrics-server and comes in topic 03.
+- ⚠️ A pod you edit by hand is overwritten at the next rollout. Change the Deployment.
+
+### Create one
 
 ```yaml
 apiVersion: apps/v1
@@ -205,7 +419,7 @@ spec:
   selector:
     matchLabels:
       app: web
-  template:
+  template:                  # from here on: a pod, without apiVersion and kind
     metadata:
       labels:
         app: web
@@ -217,25 +431,65 @@ spec:
             - containerPort: 80
 ```
 
+**Result:** a healthy `k get deploy web -n app` looks like this:
+
+```text
+NAME   READY   UP-TO-DATE   AVAILABLE   AGE
+web    3/3     3            3           40s
+```
+
+| Column | Counts |
+|---|---|
+| `READY` | ready pods / wanted pods |
+| `UP-TO-DATE` | pods running the current template |
+| `AVAILABLE` | pods ready for at least `minReadySeconds` (0 by default) |
+
+**Fails when:** the labels don't match: `selector does not match template labels`, and nothing is created. If it's created but stays at `0/3`, go down one level at a time: `k describe deploy`, then the ReplicaSet, then a pod.
+
+### Change the image, and go back
+
+Use it for every update. This is the short version; topic 03 covers rollouts in full.
+
 ```bash
-k create deploy web --image=nginx:1.27 --replicas=3 -n app                  # imperative
-k create deploy web --image=nginx:1.27 --replicas=3 -n app $do > web-deploy.yaml
+k set image deploy/web nginx=nginx:1.28 -n app       # nginx = the container name, not the image
+k rollout status deploy/web -n app                   # deployment "web" successfully rolled out
+k get rs -n app                                      # the new ReplicaSet at 3, the old one at 0
+k rollout undo deploy/web -n app                     # back to the previous template
+```
+
+**Fails when:** the new pods don't become ready, e.g. a tag that doesn't exist. The rollout stops by itself and the old pods keep serving. With 3 replicas you see `READY 3/3`, `UP-TO-DATE 1` and one extra pod in `ImagePullBackOff`. `k rollout status` hangs, and after 10 minutes it reports `exceeded its progress deadline`. ⚠️ `READY 3/3` alone doesn't prove that an update worked; check `UP-TO-DATE` too.
+
+### Commands
+
+```bash
+k create deploy web --image=nginx:1.27 --replicas=3 --port=80 -n app        # imperative
+k create deploy web --image=nginx:1.27 --replicas=3 --port=80 -n app $do > web-deploy.yaml
 vim web-deploy.yaml                                                         # add what flags can't set
 k apply -f web-deploy.yaml
-k get deploy,rs,po -n app -l app=web
-k scale deploy web --replicas=5 -n app
-# k autoscale deploy web --min=2 --max=5 --cpu-percent=70 -n app            # topic 03: needs metrics-server
-k set image deploy/web nginx=nginx:1.28 -n app                              # new ReplicaSet
-k rollout undo deploy/web -n app                                            # back to the previous one
+k get deploy,rs,po -n app -l app=web                                        # all three levels
+k describe deploy web -n app | sed -n '/Conditions/,$p'                     # conditions, ReplicaSets, events
+k scale deploy web --replicas=5 -n app                                      # same ReplicaSet, more pods
+# k autoscale deploy web --min=2 --max=5 --cpu=70% -n app                   # topic 03: needs metrics-server
+k rollout restart deploy/web -n app                                         # new pods, same template
 k delete deploy web -n app                                                  # also deletes its ReplicaSets and pods
 ```
 
 ## Namespace
 
-- Scopes names: a name must be unique per kind within a namespace. Only namespaced kinds live in one.
-- Cluster-scoped kinds include Node, PersistentVolume, StorageClass, Namespace, ClusterRole, ClusterRoleBinding, IngressClass, CRD and PriorityClass. PVC and Role are namespaced.
+A namespace divides one cluster into parts. Names have to be unique only inside it, and quotas, RBAC roles and network policies apply per namespace.
+
+- A name must be unique per kind within a namespace. Only namespaced kinds live in one.
 - Built-in: `default`, `kube-system` (control plane, CoreDNS, CNI, kube-proxy), `kube-public` (the `cluster-info` ConfigMap, readable by anyone), `kube-node-lease` (node heartbeat Leases).
+- It isn't a network border. Pods reach each other across namespaces unless a NetworkPolicy forbids it.
+- ConfigMaps, Secrets and ServiceAccounts can be used only by pods in the same namespace.
 - ⚠️ `k get all` lists the common workload kinds and Services only, not ConfigMaps, Secrets, PVCs, Roles or Ingresses.
+
+| Scope | Kinds |
+|---|---|
+| namespaced | Pod, Deployment, Service, ConfigMap, Secret, ServiceAccount, PVC, Role, RoleBinding, Ingress, NetworkPolicy, ResourceQuota |
+| cluster-scoped | Node, PersistentVolume, StorageClass, Namespace, ClusterRole, ClusterRoleBinding, IngressClass, CRD, PriorityClass |
+
+### Create one and work in it
 
 ```yaml
 apiVersion: v1
@@ -244,36 +498,84 @@ metadata:
   name: app
 ```
 
+**Result:** `k get ns app` shows `Active`. Every namespace also gets the label `kubernetes.io/metadata.name=<name>`, which network policies can select on.
+
+**Fails when:** you forget `-n`. The object lands in the context's default namespace, without any error. To find a lost object, use `-A`: `k get deploy -A | grep web`. If the namespace doesn't exist, you get `namespaces "ap" not found`.
+
+### Reach a Service in another namespace
+
+Use the longer DNS name. The short name works only inside the Service's own namespace.
+
+| From | Name that works |
+|---|---|
+| a pod in `app` | `web` |
+| a pod in any namespace | `web.app` or `web.app.svc.cluster.local` |
+
+```bash
+k run tmp --rm -it --restart=Never --image=busybox:1.36 -n default -- wget -qO- web.app     # nginx page
+```
+
+**Fails when:** you use the short name from another namespace: `bad address 'web'`.
+
+### Commands
+
 ```bash
 k create ns app
 k create ns app $do > ns.yaml
-k get ns --show-labels                                # kubernetes.io/metadata.name is set on every ns
+k get ns --show-labels
 k get po -A                                           # all namespaces
 k config set-context --current --namespace=app        # changes the default; tasks still need -n
+k config view --minify -o jsonpath='{..namespace}'    # what the default is now
 k get all -n app
 kubectl api-resources --verbs=list --namespaced -o name | xargs -n1 kubectl get -n app --ignore-not-found --show-kind   # really everything
-k delete ns app                                       # deletes everything inside it
+k delete ns app                                       # deletes everything inside it; Terminating until it's empty
 ```
 
 ## API discovery
 
-- `k api-resources` lists every kind with its short name, API group/version, and whether it's namespaced.
+You don't have to remember every kind, short name or field path. The cluster describes itself, and in the exam that's faster than searching the docs.
+
+- `k api-resources` lists every kind with its short name, API group/version, and whether it's namespaced. Installed CRDs are included.
 - `k explain` prints field docs from the apiserver, so it matches the cluster's version. Field paths don't Tab-complete; read the field list.
 - Short names worth knowing: `deploy`, `rs`, `ds`, `sts`, `cm`, `sa`, `pv`, `pvc`, `sc`, `netpol`, `ing`, `ep`, `cj`, `hpa`, `pc`.
+
+### Find a kind
+
+Use it when you need the `apiVersion` for a manifest, the short name, or the scope.
 
 ```bash
 k api-resources | grep -i deploy                      # NAME SHORTNAMES APIVERSION NAMESPACED KIND
 k api-resources --namespaced=false                    # cluster-scoped kinds
 k api-resources --api-group=apps                      # kinds in one group
-k explain deploy.spec.strategy
-k explain pod.spec.containers --recursive | less
 ```
+
+**Result:** the first line prints `deployments   deploy   apps/v1   true   Deployment`. So the manifest needs `apiVersion: apps/v1`, and the object needs `-n`.
+
+**Fails when:** the kind isn't installed, e.g. Gateway API on a fresh cluster. Then nothing is listed, and applying a manifest gives `no matches for kind "Gateway" in version …`.
+
+### Find a field
+
+Use it when you know roughly what you want but not where it goes.
+
+```bash
+k explain deploy.spec.strategy                        # type and description of one field
+k explain pod.spec.containers --recursive | less      # the whole tree, names and types only
+k explain pod --recursive | grep -n -i toleration     # does it exist, and how is it spelled?
+```
+
+**Result:** the first command prints `FIELD: strategy <DeploymentStrategy>`, a description, and its sub-fields `rollingUpdate` and `type`. `<[]Object>` means a list (start with `-`), `<map[string]string>` means plain key/values, and `-required-` marks what you can't leave out.
+
+**Fails when:** the path is wrong: `error: field "strategi" does not exist`. Go up one level and read the list.
 
 ## Pod status and events
 
+`k get po` tells you that something is wrong; events and logs tell you why. The status shows how far the pod got, so it also tells you which of the two to read.
+
 - Pod **phase**: Pending, Running, Succeeded, Failed, Unknown. Container **state**: Waiting (with a reason), Running, Terminated (with a reason and exit code). `k get po` STATUS shows the most specific reason.
-- Read events first, then logs. `--previous` shows the last crashed container's logs.
-- A `Pending` pod with **no events at all** usually means no scheduler is running.
+- Before the container starts, read the **events**. After it has started, read the **logs**. `--previous` shows the last crashed container's logs.
+- `Running` doesn't mean working: check `READY` and `RESTARTS` too.
+- Events disappear after about an hour. On an old problem, recreate the pod or delete it so its controller makes a new one.
+- ⚠️ A `Pending` pod with **no events at all** usually means no scheduler is running.
 
 | STATUS | Meaning | Look at |
 |---|---|---|
@@ -281,28 +583,96 @@ k explain pod.spec.containers --recursive | less
 | `ContainerCreating` | node chosen, setup stuck | Events: volume mount, CNI, missing Secret or ConfigMap |
 | `CreateContainerConfigError` | a referenced ConfigMap/Secret or key is missing | Events |
 | `ImagePullBackOff` / `ErrImagePull` | wrong image or tag, or private registry without `imagePullSecrets` | Events |
+| `RunContainerError` | the command isn't in the image | Events |
 | `CrashLoopBackOff` | the app keeps exiting | `logs --previous`, then command and args |
+| `Running`, `READY 0/1` | the readiness probe fails | Events, then the probe's port and path |
+| `Completed` | the program ended with exit code 0 | expected for one-off pods; otherwise the command |
+| `Terminating` for minutes | the node is down, or a finalizer is waiting | `k get no`, then `metadata.finalizers` |
+
+### Read a crash
+
+Use this order for any pod that restarts. It takes three commands:
 
 ```bash
+k get po crash -n app                                 # CrashLoopBackOff, RESTARTS 4
+k describe po crash -n app                            # Last State: reason and exit code; Events at the end
+k logs crash -n app --previous                        # what it said before it died
+```
+
+| Exit code | Usually means |
+|---|---|
+| 0 | it finished; it needs a long-running command or another `restartPolicy` |
+| 1, 2 | the app reported an error: read the logs |
+| 126, 127 | a shell found the command not executable, or not at all |
+| 137 | killed with SIGKILL: `OOMKilled`, or a failed liveness probe after the grace period |
+| 143 | stopped with SIGTERM, e.g. by a liveness probe or a delete |
+
+**Fails when:** `--previous` says `previous terminated container … not found`: there was no restart, so use plain `k logs`. Empty logs mean the program died before printing anything; check command and args.
+
+### Commands
+
+```bash
+k get po -n app -o wide                               # STATUS, READY, RESTARTS, node
 k describe po x -n app | sed -n '/Events/,$p'         # events only
 k get events -n app --sort-by=.lastTimestamp
 k events --for pod/x -n app
+k events --types=Warning -A                           # everything that's failing, cluster-wide
 k logs x -n app --previous                            # last crashed container
 k get po x -n app -o jsonpath='{.status.containerStatuses[0].state}'
+k get po x -n app -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}'
 ```
 
 ## create, apply, replace
 
+All three send a manifest to the apiserver. They differ in what happens when the object already exists, and that decides which one works in a given task.
+
 - `create` errors if the object exists. `apply` creates or merges (three-way, tracked by the last-applied annotation or server-side apply).
 - `replace` swaps in the full object and errors if it's missing. `replace --force` deletes and recreates it.
 - ⚠️ Immutable fields (a Deployment's selector, most of a pod's spec) can only change with `replace --force` or delete + create. Pods restart and the UID changes.
+- `apply` removes a field only if it was in the last applied file and isn't in the new one. Changes made with `k edit` or `k scale` stay, unless your file sets that field.
+
+| Command | Object is missing | Object exists | Immutable field changed |
+|---|---|---|---|
+| `create -f` | creates it | `AlreadyExists` | — |
+| `apply -f` | creates it | merges | rejected: `field is immutable` |
+| `replace -f` | `NotFound` | overwrites it | rejected |
+| `replace --force -f` | creates it | deletes, then creates | works |
+
+### Apply: the default
+
+Use it for anything you may run twice.
+
+```bash
+k apply -f web-deploy.yaml                            # deployment.apps/web created
+k apply -f web-deploy.yaml                            # deployment.apps/web unchanged
+k diff -f web-deploy.yaml                             # what apply would change; no output: nothing
+```
+
+**Fails when:** the change is on an immutable field (`spec.selector: Invalid value: … field is immutable`), or on a running pod (`pod updates may not change fields other than …`). Go to `replace --force`. A warning about a missing `last-applied-configuration` annotation is harmless: the object was made with `create`, and `apply` adds it.
+
+### Export, edit, replace
+
+Use it to change a pod you have no file for.
+
+```bash
+k get po x -n app -o yaml > x.yaml                    # status and uid in the file do no harm here
+vim x.yaml
+k replace --force -f x.yaml                           # delete + recreate
+k get po x -n app                                     # new AGE, RESTARTS 0
+```
+
+**Result:** same name, new pod. ⚠️ If the apiserver rejects your edit, the old pod is already deleted and the new one isn't created. Fix the file and run it again; don't delete the file before the pod runs.
+
+### Commands
 
 ```bash
 k create -f web-deploy.yaml                           # fails if web exists
 k apply -f web-deploy.yaml                            # create or merge
-k get po x -n app -o yaml > x.yaml                    # export → edit → replace --force
-vim x.yaml
+k apply --dry-run=server -f web-deploy.yaml           # full validation, nothing saved
+k apply -f ./manifests/                               # every file in a directory
+k replace -f web-deploy.yaml                          # the whole object, from the file
 k replace --force -f x.yaml                           # delete + recreate
+k delete -f web-deploy.yaml                           # delete what the file describes
 ```
 
 ## Lab: build (~45 min)
