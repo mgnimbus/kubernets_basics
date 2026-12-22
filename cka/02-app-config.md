@@ -1400,11 +1400,19 @@ It's **rejected** at admission, unless a LimitRange supplies a default. → [Lim
 
 **Final cleanup:** `k delete ns quiz2`
 
+### Score → action
+
+| Score | Do this |
+|---|---|
+| 11–14 | Log it in [progress.md](progress.md), then sit the challenge gate (`cka/challenge/02-challenge.md`) before the next topic |
+| 9–10 | Reread the section linked in each missed answer, then redo the missed items cold and timed. Take the gate once all of them pass |
+| below 9 | Redo both labs, then the whole quiz |
+
 ## Done criteria
 - [ ] Quiz ≥ 11/14, each ⏱ item in under 5 min
 - [ ] Can predict cm propagation and QoS class without testing
 - [ ] Wrote the `full` pod skeleton from memory, using only `k explain`
 - [ ] Every lab step verified
 - [ ] All seven break/fix cases solved
-- [ ] Challenge gate passed (`cka/challenge/02-challenge.md`, ≥ 90%; written before you start it)
+- [ ] Challenge gate passed (`cka/challenge/02-challenge.md`, ≥ 90%; sealed: open it only when you sit it)
 - [ ] Score logged in [progress.md](progress.md)

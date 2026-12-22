@@ -870,10 +870,18 @@ Cleanup: `sudo rm /etc/kubernetes/manifests/audit.yaml` → [Static pods](#stati
 
 **Final cleanup:** `k delete ns quiz1`
 
+### Score → action
+
+| Score | Do this |
+|---|---|
+| 10–12 | Log it in [progress.md](progress.md), then sit the challenge gate (`cka/challenge/01-challenge.md`) before the next topic |
+| 8–9 | Reread the section linked in each missed answer, then redo the missed items cold and timed. Take the gate once all of them pass |
+| below 8 | Redo both labs, then the whole quiz |
+
 ## Done criteria
 - [ ] Quiz ≥ 10/12, each hands-on item in under 4 min
 - [ ] Can list the components and their locations without notes
 - [ ] Every lab step verified
 - [ ] All six break/fix cases diagnosed from `describe` and `logs` alone
-- [ ] Challenge gate passed (`cka/challenge/01-challenge.md`, ≥ 90%; written before you start it)
+- [ ] Challenge gate passed (`cka/challenge/01-challenge.md`, ≥ 90%; sealed: open it only when you sit it)
 - [ ] Score logged in [progress.md](progress.md)

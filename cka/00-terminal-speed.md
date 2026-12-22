@@ -336,6 +336,58 @@ set expandtab tabstop=2 shiftwidth=2 autoindent number
 6. **Output drill:** for every row of the Formatting output table, run one command against the lab cluster.
    **Verify:** each command prints the expected shape (names only, a table, a single value).
 
+## Lab: break/fix (~10 min)
+
+Small faults that waste minutes in the exam. Have someone inject them, or run them in a random order, and find each cause from its symptom. B1–B3 and B5 affect only the current shell; if you get lost, open a new one.
+
+| # | Inject | Symptom |
+|---|---|---|
+| B1 | `unset do`, then `k run b1 --image=nginx -n app $do > b1.yaml` | the file holds `pod/b1 created` instead of YAML, and a real pod is running |
+| B2 | `complete -r k` | Tab after `k get po -n kube-s` does nothing useful; `kubectl` still completes |
+| B3 | `export KUBECONFIG=/tmp/nope` | `The connection to the server localhost:8080 was refused` |
+| B4 | `k config set-context --current --namespace=kube-node-lease` | `k get po` says `No resources found in kube-node-lease namespace` |
+| B5 | `export KUBE_EDITOR=nanoo` | `k edit` fails: `unable to launch the editor "nanoo"` |
+| B6 | `printf 'apiVersion: v1\nkind: Pod\nmetadata:\n\tname: b6\n' > b6.yaml`, then `k apply -f b6.yaml` | `found character that cannot start any token` |
+
+<details><summary>B1 fix</summary>
+
+`$do` is empty on this host, so the command ran for real. → `k delete po b1 -n app $now`, export `$do` again, rerun → verify `head -1 b1.yaml` prints `apiVersion: v1`.
+</details>
+
+<details><summary>B2 fix</summary>
+
+Completion is registered per command name, and the entry for `k` is gone. → `complete -o default -F __start_kubectl k` → verify with `complete -p k`.
+</details>
+
+<details><summary>B3 fix</summary>
+
+kubectl finds no kubeconfig, so it falls back to `localhost:8080`. The same message appears on a worker, or as root. → `unset KUBECONFIG` → verify `k config current-context` prints a context and `k get no` works.
+</details>
+
+<details><summary>B4 fix</summary>
+
+The context's default namespace changed. → `k config set-context --current --namespace=default` → verify with `k config view --minify | grep namespace`. Passing `-n` on every command avoids the problem.
+</details>
+
+<details><summary>B5 fix</summary>
+
+The editor in `KUBE_EDITOR` doesn't exist. → `unset KUBE_EDITOR` (kubectl then uses `vi`) or set it to one that `which` finds → verify `k edit` opens.
+</details>
+
+<details><summary>B6 fix</summary>
+
+YAML doesn't allow tabs for indentation. → in vim, `:set et` and `:retab` → verify `grep -nP '\t' b6.yaml` prints nothing. The `et` in your vimrc prevents it.
+</details>
+
+## Edge cases that cost points
+
+- ⚠️ `$do` unset means the command creates the object. Run `echo $do` once per host.
+- ⚠️ `sudo -i` starts a new shell as root: your exports are gone, and root may have no kubeconfig. Do the root part, then `exit`.
+- `k … > file` overwrites the file, even when the command fails. Write to a new name if you've already edited the old one.
+- `k expose` and `k set` read the live object. A YAML file you haven't applied yet doesn't count.
+- `k run … -it --rm` leaves the pod behind if the connection drops. Check for it before you finish the task.
+- `k delete … $now` returns before the kubelet has cleaned up. For a static pod or a stuck node it proves nothing.
+
 ## Quiz
 
 Target: each item under 1 min. Pass mark 12/14. Run the items in order: item 1 creates ns `q0`, everything else works inside it, and the final line removes it. Open each answer only after you've tried.
@@ -480,6 +532,14 @@ k cp q0/$(k get po -n q0 -l app=d1 -o jsonpath='{.items[0].metadata.name}'):/etc
 </details>
 
 **Final cleanup:** `k delete ns q0`
+
+### Score → action
+
+| Score | Do this |
+|---|---|
+| 12–14 | Log it in [progress.md](progress.md), then sit the challenge gate (`cka/challenge/00-challenge.md`) before the next topic |
+| 10–11 | Reread the section linked in each missed answer, then redo the missed items cold and timed. Take the gate once all of them pass |
+| below 10 | Redo the [lab](#lab) and the [break/fix](#lab-breakfix-10-min), then the whole quiz |
 
 **Next: the challenge gate.** After passing this quiz, sit `cka/challenge/00-challenge.md` before starting 01. It is sealed: don't open it until you sit it. It's 20 min, kubernetes.io docs only, and the pass mark is 90%. Setup instructions are at the top of the file.
 

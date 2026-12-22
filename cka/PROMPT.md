@@ -43,8 +43,10 @@ PER TOPIC FILE (NN-topic.md), per the learning-curriculum skill: header (docs UR
 Lab-verified line); Objectives; Flashcards link; Mental model; CONCEPT SECTIONS (below);
 Lab build (Verify line per step); Lab break/fix (failure injection, each fix collapsed);
 Edge cases; Quiz at the end (10-15 scenario + timed hands-on items, one collapsed answer per
-item, fresh namespace first, state-changing items last with cleanup, 80% pass); Done criteria
-incl. the challenge gate. Fenced code with bash/yaml tags.
+item, fresh namespace first, state-changing items last with cleanup, 80% pass, then a
+'### Score → action' table: pass mark or better → log it and sit the gate; 1-2 below → reread
+the linked sections and redo the missed items cold and timed; lower → redo the labs, then the
+whole quiz); Done criteria incl. the challenge gate. Fenced code with bash/yaml tags.
 
 CONCEPT SECTIONS, one '## <Object or concept>' each. Depth: someone who has forgotten the
 topic can do every task in the section without opening the docs. The benchmarks are
