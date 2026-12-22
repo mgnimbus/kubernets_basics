@@ -2,7 +2,7 @@
 
 Exam facts (verified 2026-12-14, LF/CNCF pages): **k8s v1.37 · 2h · 15–20 tasks (~6–8 min each) · killer.sh 2 × 36h**. The pass mark isn't listed on the current pages; check your exam handbook (historically 66%).
 
-> **Book the exam now.** Early-January slots fill up over the holidays. Pick Jan 5–7 to leave room for the taper.
+> **Pace:** chapter by chapter, no fixed dates. See [How this runs](#how-this-runs-chapter-by-chapter).
 
 ## Topic tracker
 
@@ -59,20 +59,21 @@ kubectl create deploy web --image=nginx:1.27 --replicas=2 --port=80 --dry-run=cl
 | 7 | Sun 20 Dec | Drills timed, plus `Ctrl+v` block comment and `:set paste` with a pasted docs YAML | under 3 min | ☐ | |
 | 8 | Mon 21 Dec | Exam-style on the lab: `k edit deploy`, fix a broken YAML, `replace --force` | under 3 min, no arrow keys | ☐ | |
 
-**After 21 Dec:** start each lab session with one timed drill round (about 3 min) as part of the per-host routine. If any round goes over 3 min, do another day of practice.
+**No dates any more:** do the open rows in order, whenever you study. Once they're all done, start each lab session with one timed drill round (about 3 min) as part of the per-host routine. If any round goes over 3 min, do another day of practice.
 
-## Capacity check (minimum hours)
+## How this runs: chapter by chapter
 
-| Window | Days | Min hours |
-|---|---|---|
-| Mon 14 Dec → Thu 31 Dec, weekdays (excl. Fri 25 Dec) | 13 × 3h | 39 |
-| Weekends 19/20, 26/27 Dec + Fri 25 Dec | 5 × 6h | 30 |
-| Fri 1 Jan + weekend 2/3 Jan | 3 × 6h | 18 |
-| **Total by 3 Jan** | | **87** |
+No daily plan and no dates (decided 22 Dec 2026). Take the next ☐ row in the tracker, finish it, then take the one after it. The hours are only a size estimate.
 
-**Recount, 22 Dec 2026:** the plan is now ~88h (01 and 02 re-estimated, two mixed sets added), of which 86.5h come before the taper. From 22 Dec to 1 Jan there are 45h at the rates above, counting all of today, and the tracker shows no finished topic yet. So it doesn't fit: 41.5h are missing. The dates below are the original ones; what to change is still open.
+A chapter is finished when:
+1. the sections are read, with the examples typed on the lab;
+2. both labs are done;
+3. the quiz is passed;
+4. the challenge gate is passed and logged. Then the row becomes ☑.
 
-Aim to finish topic 13 by about **27 Dec** (killer.sh #1) and topic 15 by about **1 Jan** (killer.sh #2). Use 2–4 Jan for the taper, then sit the exam 5–7 Jan.
+After a long break, skim the flashcards of the last two chapters first. If you stop halfway, write where in the Notes column.
+
+**Exam:** no date set. Book it after killer.sh #1, when you know how far off you are. Check the exam's Kubernetes version then: it's v1.37 today and may move to v1.38 between about 13 January and 10 February 2027.
 
 ## When you have extra hours
 

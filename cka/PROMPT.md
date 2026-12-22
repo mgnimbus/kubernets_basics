@@ -8,9 +8,9 @@ CKA course as Markdown files under ./cka/ in this repo.
 
 ME: Senior platform/observability engineer (AWS, EKS, Terraform, OTel, LGTM), strong Linux,
 containers and YAML. I haven't touched k8s fundamentals in a while, so start from scratch:
-less background than for a beginner, but no fewer examples or results. Exam isn't booked yet; target the first week of Jan.
-Time: at least 3h on weekdays and 6h on weekends/holidays (≥85h), more when a topic needs it.
-I do topics as availability allows, not on fixed days. Size estimates for real depth.
+less background than for a beginner, but no fewer examples or results. Exam isn't booked; no target date.
+No daily plan: I work chapter by chapter, when I have time. Each chapter must stand on its own
+after a break. Size estimates for real depth.
 
 VERIFY FIRST: fetch the current CNCF CKA curriculum (github.com/cncf/curriculum) and the LF
 pages (domain weights, k8s version, allowed docs, killer.sh sessions). Flag any differences.
