@@ -460,7 +460,7 @@ immutable: true            # top level, beside data
 
 **Result:** pods use it like any other ConfigMap, but changing `data` is rejected with `field is immutable when immutable is set`.
 
-**Doesn't do:** switch off again. Delete and recreate the ConfigMap, then recreate its pods, or create `app-v2` and point the Deployment at it.
+**Doesn't do:** switch off again. The clean way to change it is a new name: create `app-v2` and point the Deployment at it. If the name must stay, delete and recreate the ConfigMap, then recreate its pods. Scale to 0 first, because a node that still runs an old pod may hand out its cached copy (not tested on the lab).
 
 ### Commands
 
@@ -914,7 +914,8 @@ k describe limitrange -n capped                             # a table of min, ma
 k create deploy big --image=nginx:1.27 --replicas=8 -n capped
 k get deploy big -n capped                                  # READY 5/8
 k describe rs -n capped                                     # FailedCreate events land here
-k patch quota q1 -n capped --type=merge -p '{"spec":{"hard":{"pods":"10"}}}'   # raise it; the RS retries by itself
+k rollout restart deploy/big -n capped                      # after a fix: don't wait for the RS's next retry
+k patch quota q1 -n capped --type=merge -p '{"spec":{"hard":{"pods":"10"}}}'   # raise it; the RS retries by itself, with a growing delay
 k delete ns capped                                          # removes both with it
 ```
 
@@ -1403,6 +1404,8 @@ It's **rejected** at admission, unless a LimitRange supplies a default. → [Lim
 **Final cleanup:** `k delete ns quiz2`
 
 ### Score → action
+
+> ⚠️ **The gate's scripts haven't run on the lab yet** (tested offline against stubbed commands only, 2026-12-22). If setup fails, or a verify command can't pass, don't count that item: run the reset script and tell a writing session.
 
 | Score | Do this |
 |---|---|

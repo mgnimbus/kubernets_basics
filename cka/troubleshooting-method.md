@@ -56,6 +56,26 @@ Later topics add layers: Services and DNS (05), network policies (07), storage (
 | 4 | `exceeded quota`, `must specify …` | quota without defaults | [02 Quota](02-app-config.md#limitrange-and-resourcequota) |
 | 6 | no scheduler or controller-manager pod | manifest moved or broken | [01 Static pods](01-architecture-core-objects.md#static-pods) |
 
+## Practise with random faults
+
+The drill scripts break the lab at random and grade your repair. Use them as a 10-minute warm-up from topic 03 on.
+
+> ⚠️ **Not run on the lab yet** (tested offline against stubbed commands only, 2026-12-22). The first time, inject one fault, check that `check.sh` fails before your fix and passes after it, and run `reset.sh` twice.
+
+Don't open the files in `cka/lab/drills/`: they contain the answers. Copy them to `cp` and run them there:
+
+```bash
+# from the repo root on your laptop; CP_IP = the lab's cp address
+scp -i ~/.ssh/linux101.pem -r cka/lab/drills "ubuntu@$CP_IP:"
+ssh -i ~/.ssh/linux101.pem "ubuntu@$CP_IP"
+# on cp
+drills/inject.sh --i-am-on-a-disposable-lab --topics 01,02 --random 3   # prints the healthy state, not the faults
+drills/check.sh                                                         # PASS or FAIL per fault, by number
+drills/reset.sh                                                         # undoes everything
+```
+
+The scripts refuse to run anywhere but this lab: host `cp`, set up by `cka/lab`, with exactly the nodes `cp`, `w1` and `w2`.
+
 ## Traps
 
 - ⚠️ Fixing a pod that has an owner. The change is lost at the next rollout: fix the Deployment.

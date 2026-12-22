@@ -872,6 +872,8 @@ Cleanup: `sudo rm /etc/kubernetes/manifests/audit.yaml` → [Static pods](#stati
 
 ### Score → action
 
+> ⚠️ **The gate's scripts haven't run on the lab yet** (tested offline against stubbed commands only, 2026-12-22). If setup fails, or a verify command can't pass, don't count that item: run the reset script and tell a writing session.
+
 | Score | Do this |
 |---|---|
 | 10–12 | Log it in [progress.md](progress.md), then sit the challenge gate (`cka/challenge/01-challenge.md`) before the next topic |

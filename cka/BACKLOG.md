@@ -4,7 +4,7 @@ Items from the structural review (14 Dec 2026, the deleted REVIEW.md, still in c
 
 | Pri | Item | Where | When |
 |---|---|---|---|
-| P1 | **Drill scripts** (inject/check/reset, the pattern from the linux101 capstone). `inject.sh --topics 01-03 --random 3` injects faults and records an answer key, `check.sh` grades, and `reset.sh` undoes. Use them as a 10-minute warm-up from topic 03 on. Verify them on the lab first. | new `cka/lab/drills/` | from topic 03 |
+| P1 | **Lab test of the scripts and the `envFrom` fact.** The 01 and 02 gates, the drill harness, and an `app.conf` key through `envFrom` haven't run on the lab. For the scripts: check fails after inject, passes after the real fix, reset runs twice. | `cka/lab/drills/`, `cka/challenge/`, `cka/02-app-config.md` | first lab session |
 | P2 | **killer.sh per-domain scores.** A table of attempts × the 5 domains, plus a readiness gate before booking (e.g. #2 ≥ 75% and no domain < 60%; adjust). | `cka/progress.md` | before killer.sh #1 |
 | P2 | **When to switch to YAML.** One row in 00: "if the field has no flag (probes, volumes, affinity), generate with `$do`, then edit". | `cka/00-terminal-speed.md` | any time |
 | P2 | **Legacy root notes.** Move them to `notes/legacy/`, or add a one-line header saying they aren't course material. | repo root | any time |
