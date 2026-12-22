@@ -6,7 +6,7 @@ Back to: [Progress](progress.md) · [Flashcards](FLASHCARDS.md#02-app-config) ·
 
 **Docs to know:** Tasks → Configure Pods and Containers → *Configure a Pod to Use a ConfigMap*, *Configure Liveness, Readiness and Startup Probes*, *Assign Memory/CPU Resources* · Concepts → Workloads → Pods → *Sidecar Containers* / *Init Containers* · Policy → *Limit Ranges* / *Resource Quotas*
 
-**Lab-verified:** not yet (offline checks: yq parse, `bash -n`, 2026-12-14). Run every block on the lab and note anything that differs.
+**Lab-verified:** not yet (offline checks: yq parse, `bash -n`, field names through `kubectl`, 2026-12-22). Run every block on the lab and note anything that differs.
 
 **Setup:** the examples use namespace `app`: run `k create ns app` once per lab.
 
@@ -34,14 +34,46 @@ In [FLASHCARDS.md → 02 App Config](FLASHCARDS.md#02-app-config) (11 cards): th
 
 ## Command and args
 
-- `command` replaces the image ENTRYPOINT; `args` replaces CMD. Setting `command` ignores both ENTRYPOINT and CMD.
-- With `k run`, everything after `--` is **args**; `--command --` makes it the **command**.
-- Kubernetes expands `$(VAR)` in `command`/`args`; `$VAR` is left to the shell.
+An image ships with a default program and arguments. `command` and `args` replace them per container, so one image can serve several jobs, and a test pod can be kept alive.
 
-| Dockerfile | Pod spec | Meaning |
+- `command` replaces the image ENTRYPOINT; `args` replaces CMD. Setting `command` ignores both ENTRYPOINT and CMD.
+- Each list item is one argument. `["sleep 3600"]` looks for a program called `sleep 3600`; write `["sleep", "3600"]`.
+- No shell is involved unless you start one. Pipes, `&&`, loops and `$VAR` need `["sh", "-c", "…"]`.
+- Kubernetes expands `$(VAR)` in `command`/`args`; `$VAR` is left to the shell.
+- ⚠️ With `k run`, everything after `--` is **args**; `--command --` makes it the **command**.
+- Neither field can change on a running pod: delete and recreate it. In a Deployment, a change rolls new pods.
+
+| You set | What runs | Dockerfile equivalent |
 |---|---|---|
-| `ENTRYPOINT` | `command` | the executable |
-| `CMD` | `args` | default arguments |
+| nothing | the image's ENTRYPOINT + CMD | |
+| `args` | the image's ENTRYPOINT + your args | overrides `CMD` |
+| `command` | your command only | overrides `ENTRYPOINT`, drops `CMD` |
+| both | your command + your args | overrides both |
+
+### Change only the arguments
+
+Use it when the image's program is right and you want different flags.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: args-only
+  namespace: app
+spec:
+  containers:
+    - name: web
+      image: nginx:1.27
+      args: ["nginx-debug", "-g", "daemon off;"]   # the image's entrypoint script still runs first
+```
+
+**Result:** `k logs args-only -n app` still shows the `/docker-entrypoint.sh` lines, because the ENTRYPOINT is untouched.
+
+**Fails when:** the task says "command" and you set `args`. The pod may even run, but a check on `.spec.containers[0].command` finds nothing.
+
+### Replace the whole command
+
+Use it when the image should run a different program.
 
 ```yaml
 apiVersion: v1
@@ -57,19 +89,65 @@ spec:
       args: ["3600"]
 ```
 
+**Result:** the pod stays `Running` for an hour. `k exec sleeper -n app -- ps` shows `sleep 3600` as PID 1.
+
+**Fails when:** the program doesn't exist in the image. The pod goes to `RunContainerError`, then `CrashLoopBackOff`, and `describe` shows `exec: "slep": executable file not found in $PATH`.
+
+### Run a shell line
+
+Use it for loops, pipes, redirects or several commands in a row.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shell-loop
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sh", "-c"]
+      args:                        # one item: the whole script
+        - |
+          while true; do
+            date
+            sleep 5
+          done
+```
+
+**Result:** `k logs shell-loop -n app` prints a date every 5 seconds.
+
+**Fails when:** the script ends. The container exits, and with the default `restartPolicy: Always` the pod cycles through `Completed` and `CrashLoopBackOff`, even though the exit code is 0.
+
+### Commands
+
 ```bash
-k run sleeper --image=busybox:1.36 -n app -- sleep 3600                    # args only
-k run sleeper-cmd --image=busybox:1.36 -n app $do --command -- sleep 3600 > sleeper.yaml   # command
+k run sleeper-args --image=busybox:1.36 -n app -- sleep 3600               # sets args
+k run sleeper --image=busybox:1.36 -n app $do --command -- sleep 3600 > sleeper.yaml   # sets command
 k apply -f sleeper.yaml
-k get po sleeper-cmd -n app -o jsonpath='{.spec.containers[0].command} {.spec.containers[0].args}'
+k get po sleeper -n app -o jsonpath='{.spec.containers[0].command} {.spec.containers[0].args}'   # ["sleep","3600"] and nothing for args
 k explain pod.spec.containers.command
+vim sleeper.yaml                                                           # change it: apply is rejected on a running pod
+k replace --force -f sleeper.yaml                                          # delete + recreate
+k delete po sleeper sleeper-args -n app $now
 ```
 
 ## Environment variables and the downward API
 
-- `env[]` sets single values; `envFrom[]` imports every key of a ConfigMap or Secret.
-- The downward API exposes pod facts: `fieldRef` (`metadata.name`, `spec.nodeName`, `status.podIP`) and `resourceFieldRef` (`limits.memory`).
+Environment variables are the simplest way to configure a container. The values can be fixed text, come from a ConfigMap or Secret, or come from the pod itself (the downward API), so the app learns its own name, node or limits without calling the apiserver.
+
+- `env[]` sets one variable per entry; `envFrom[]` imports every key of a ConfigMap or Secret.
+- If both set the same name, `env` wins. Within `envFrom`, the last source wins.
+- Values must be strings: quote numbers and booleans (`"8080"`, `"true"`), or the apiserver rejects the manifest.
+- ⚠️ Values are fixed when the container starts. Changing them on a Deployment rolls new pods; on a bare pod you must recreate it.
 - `envFrom` imports every key, including file keys such as `app.conf`: variable names may use any printable ASCII character except `=` (stable since v1.34; kubernetes.io for v1.37, checked 2026-12-22; not tested on the lab). ⚠️ A shell can't read `$app.conf`, so mount file keys as a volume.
+
+This section covers fixed values and pod facts. For the other sources, see [ConfigMap](#configmap) and [Secret](#secret).
+
+### Fixed values, and values built from others
+
+Use it for settings that belong to this one workload.
 
 ```yaml
 apiVersion: v1
@@ -81,27 +159,124 @@ spec:
   containers:
     - name: app
       image: busybox:1.36
-      command: ["sh", "-c", "echo $(GREETING) from $MY_POD; sleep 3600"]
+      command: ["sh", "-c", "echo $GREETING; sleep 3600"]
       env:
+        - name: STAGE
+          value: "dev"
         - name: GREETING
-          value: "hello"
+          value: "hello from $(STAGE)"   # $(…) sees only variables defined above it
+```
+
+**Result:** `k logs env-demo -n app` prints `hello from dev`.
+
+**Fails when:** `STAGE` is defined below `GREETING`, or not at all. There is no error: the text `$(STAGE)` stays in the value as is. Write `$$(STAGE)` when you want that literally.
+
+### Pod facts as variables (downward API)
+
+Use it when the app needs its own name, namespace, node, IP or limits, e.g. for log labels.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: env-facts
+  namespace: app
+  labels:
+    app: facts
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      resources:
+        limits:
+          memory: 64Mi
+      env:
         - name: MY_POD
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
+        - name: MY_NODE
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: MY_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: MY_APP
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.labels['app']   # one label; annotations work the same way
         - name: MEM_LIMIT
           valueFrom:
-            resourceFieldRef:
+            resourceFieldRef:                     # a container field, not a pod field
               resource: limits.memory
+              divisor: 1Mi                        # leave out to get bytes
 ```
 
-```bash
-k run env-run --image=nginx --env="APP_COLOR=blue" -n app
-k set env deploy/web LOG=debug -n app                         # triggers a rollout
-k set env deploy/web --from=configmap/app -n app              # every key of a cm
-k set env deploy/web --list -n app
-k exec env-demo -n app -- printenv GREETING MY_POD
+**Result:** `k exec env-facts -n app -- printenv MY_POD MY_NODE MY_APP MEM_LIMIT` prints `env-facts`, the node name, `facts` and `64`.
+
+**Fails when:** the path isn't supported: the apiserver rejects the pod. The common ones are `metadata.name`, `metadata.namespace`, `metadata.uid`, `metadata.labels['<key>']`, `metadata.annotations['<key>']`, `spec.nodeName`, `spec.serviceAccountName`, `status.hostIP` and `status.podIP`. ⚠️ With no memory limit set, `limits.memory` gives the node's allocatable memory, not an empty value.
+
+### Pod facts as files
+
+Use it for **all** labels or annotations at once, which env can't do, or when the values must follow changes.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: facts-files
+  namespace: app
+  labels:
+    app: facts
+    tier: be
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: podinfo
+          mountPath: /etc/podinfo
+          readOnly: true
+  volumes:
+    - name: podinfo
+      downwardAPI:
+        items:
+          - path: labels             # file name under mountPath
+            fieldRef:
+              fieldPath: metadata.labels
 ```
+
+**Result:** `k exec facts-files -n app -- cat /etc/podinfo/labels` prints `app="facts"` and `tier="be"`. After `k label po facts-files tier=fe --overwrite -n app`, the file follows within about a minute.
+
+**Doesn't do:** node name or pod IP. `spec.nodeName` and `status.podIP` work only as environment variables.
+
+### Commands
+
+```bash
+k run env-run --image=nginx:1.27 --env="APP_COLOR=blue" --env="LOG=info" -n app   # one --env per variable
+k run env-run --image=nginx:1.27 --env="APP_COLOR=blue" -n app $do > env.yaml     # then add valueFrom by hand
+k explain pod.spec.containers.env.valueFrom
+
+k create deploy web --image=nginx:1.27 -n app
+k set env deploy/web LOG=debug -n app                         # triggers a rollout
+k set env deploy/web --from=configmap/app -n app              # one env entry per key; app.conf becomes APP_CONF
+k set env deploy/web --from=secret/db --keys=PASS --prefix=DB_ -n app   # only PASS, as DB_PASS
+k set env deploy/web --list -n app                            # what's set, including the refs
+k set env deploy/web LOG- -n app                              # remove one (note the trailing -)
+k exec deploy/web -n app -- printenv                          # what the container really has
+```
+
+| Source | Field | Gives you |
+|---|---|---|
+| fixed text | `env[].value` | one string |
+| ConfigMap or Secret key | `env[].valueFrom.configMapKeyRef` / `secretKeyRef` | one key |
+| pod field | `env[].valueFrom.fieldRef` | name, namespace, node, IPs, one label |
+| container resources | `env[].valueFrom.resourceFieldRef` | requests or limits |
+| whole ConfigMap or Secret | `envFrom[].configMapRef` / `secretRef` | every key |
 
 ## ConfigMap
 
@@ -322,11 +497,23 @@ k delete cm app -n app                                      # running pods keep 
 
 ## Secret
 
-- Like a ConfigMap, but values in `data` are base64-**encoded, not encrypted**. Anyone who can read the Secret, or create a pod in its namespace, can read it.
-- `stringData` takes plain text; the apiserver encodes it into `data` on write.
+A Secret holds small sensitive values: passwords, tokens, TLS keys, registry logins. Pods use it almost exactly like a ConfigMap, but it's a separate kind, so you can restrict it with RBAC and keep it out of ordinary config.
+
+- ⚠️ Values in `data` are base64-**encoded, not encrypted**. Anyone who can read the Secret, or create a pod in its namespace, can read it.
+- `stringData` takes plain text; the apiserver encodes it into `data` on write. `k get -o yaml` only ever shows `data`.
 - etcd stores Secrets unencrypted unless the apiserver runs with `--encryption-provider-config` (an `EncryptionConfiguration`). Existing Secrets are encrypted only after a rewrite.
-- Types you create imperatively: `generic`, `tls`, `docker-registry`. A pod pulls from a private registry with `spec.imagePullSecrets`, or via its ServiceAccount.
-- ⚠️ Pasting plain text into `data:` gets rejected or decodes to garbage. Use `stringData`.
+- Same limits as a ConfigMap: same namespace as the pod, 1 MiB, env vars fixed at start, volumes updated within about a minute, `subPath` never. `immutable: true` works too.
+- `type` can't be changed after creation: delete and recreate.
+
+| `k create secret …` | `type` | Keys it makes |
+|---|---|---|
+| `generic` | `Opaque` | the ones you name |
+| `tls` | `kubernetes.io/tls` | `tls.crt`, `tls.key` |
+| `docker-registry` | `kubernetes.io/dockerconfigjson` | `.dockerconfigjson` |
+
+### Create it from a manifest
+
+Use `stringData`, so you don't have to encode anything. The subsections below use this one:
 
 ```yaml
 apiVersion: v1
@@ -335,22 +522,48 @@ metadata:
   name: db
   namespace: app
 type: Opaque
-stringData:
+stringData:                  # plain text; becomes base64 under data
   USER: app
   PASS: s3cr3t
 ```
 
-```bash
-k create secret generic db --from-literal=USER=app --from-literal=PASS=s3cr3t -n app
-k create secret generic db --from-literal=PASS=x -n app $do > secret.yaml
-k create secret tls web-tls --cert=tls.crt --key=tls.key -n app
-k create secret docker-registry regcred --docker-server=r.io --docker-username=u --docker-password=p -n app
-k get secret db -n app -o jsonpath='{.data.PASS}' | base64 -d     # decode
-k get secrets -A -o json | k replace -f -                         # rewrite all, e.g. after enabling encryption at rest
-k delete secret db -n app
+**Result:** `k get secret db -n app -o yaml` shows `data.PASS: czNjcjN0`, and `k describe secret db -n app` shows only sizes (`PASS:  6 bytes`).
+
+**Fails when:** you paste plain text under `data:`. It's rejected with `illegal base64 data`, or, if the text happens to be valid base64, it decodes to garbage. ⚠️ If you encode by hand, use `echo -n`: plain `echo` adds a newline, and the password no longer matches.
+
+### As environment variables
+
+Use it when the app reads its credentials from the environment.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: secret-env
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      env:
+        - name: DB_PASS              # one key, renamed
+          valueFrom:
+            secretKeyRef:
+              name: db
+              key: PASS
+      envFrom:
+        - secretRef:                 # every key: USER and PASS
+            name: db
 ```
 
-Mount as files with tight permissions, and pull with a registry secret:
+**Result:** `k exec secret-env -n app -- printenv DB_PASS USER` prints `s3cr3t` and `app`, already decoded.
+
+**Fails when:** the Secret or key is missing: `CreateContainerConfigError`, with `secret "db" not found` in the events. ⚠️ The field names differ from a ConfigMap's: `secretKeyRef` and `secretRef`.
+
+### As files
+
+Use it for keys and certificates, for tight file permissions, or when the value must follow a rotation.
 
 ```yaml
 apiVersion: v1
@@ -359,17 +572,9 @@ metadata:
   name: secret-demo
   namespace: app
 spec:
-  imagePullSecrets:
-    - name: regcred
   containers:
     - name: app
-      image: nginx
-      env:
-        - name: DB_PASS
-          valueFrom:
-            secretKeyRef:
-              name: db
-              key: PASS
+      image: nginx:1.27
       volumeMounts:
         - name: creds
           mountPath: /etc/creds
@@ -377,16 +582,73 @@ spec:
   volumes:
     - name: creds
       secret:
-        secretName: db
+        secretName: db            # secretName here, not name
         defaultMode: 0400         # octal: owner read-only
 ```
 
+**Result:** `k exec secret-demo -n app -- cat /etc/creds/PASS` prints `s3cr3t`. `ls -lL /etc/creds` shows `-r--------` on each file (`-L` follows the symlinks Kubernetes uses).
+
+**Fails when:** the Secret is missing: the pod stays in `ContainerCreating` with a `FailedMount` event. With `0400`, a container running as a non-root user gets `Permission denied`.
+
+### To pull from a private registry
+
+Use it when the image needs a login. The Secret must be of type `docker-registry` and in the pod's namespace.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: private-app
+  namespace: app
+spec:
+  imagePullSecrets:               # pod level, beside containers
+    - name: regcred
+  containers:
+    - name: app
+      image: r.io/team/app:1.0    # placeholder: your private image
+```
+
+**Result:** the kubelet logs in with `regcred` and the pod starts. To cover every new pod that uses a ServiceAccount, put it there instead: `k patch sa default -n app -p '{"imagePullSecrets":[{"name":"regcred"}]}'`.
+
+**Fails when:** the Secret is missing, wrong, or made for another server name. All three look the same: `ErrImagePull`, then `ImagePullBackOff`, with `unauthorized` or `pull access denied` in the events.
+
+### Commands
+
+```bash
+k create secret generic db --from-literal=USER=app --from-literal=PASS=s3cr3t -n app
+k create secret generic db --from-literal=USER=app --from-literal=PASS=s3cr3t -n app $do > secret.yaml   # already base64 under data
+k create secret generic ssh-key --from-file=id_ed25519 -n app        # --from-file and --from-env-file work as for a ConfigMap
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=web.example.com" -keyout tls.key -out tls.crt   # a test certificate
+k create secret tls web-tls --cert=tls.crt --key=tls.key -n app
+k create secret docker-registry regcred --docker-server=r.io --docker-username=u --docker-password=p -n app
+
+k get secret db -n app -o jsonpath='{.data.PASS}' | base64 -d        # decode one key
+k patch secret db -n app -p '{"stringData":{"PASS":"n3w"}}'          # change it without encoding
+k exec secret-demo -n app -- cat /etc/creds/PASS                     # n3w after about a minute; secret-env keeps the old one
+k get secrets -A -o json | k replace -f -                            # rewrite all, e.g. after enabling encryption at rest
+k delete secret db web-tls regcred ssh-key -n app
+```
+
+| Where | ConfigMap field | Secret field |
+|---|---|---|
+| one key as env | `configMapKeyRef` | `secretKeyRef` |
+| all keys as env | `configMapRef` | `secretRef` |
+| volume | `configMap.name` | `secret.secretName` |
+
 ## Probes
 
+A running process isn't always a working app: it can hang, or need a minute to load. Probes let the kubelet ask the app itself, then restart it or keep traffic away.
+
 - **Liveness** failure: the kubelet **restarts** the container. **Readiness** failure: the pod leaves Service endpoints, no restart. **Startup**: holds off the other two until it succeeds; failure restarts the container.
-- Mechanisms: `httpGet`, `tcpSocket`, `exec`, `grpc`. Timing: `initialDelaySeconds`, `periodSeconds` (10), `timeoutSeconds` (1), `failureThreshold` (3), `successThreshold` (must be 1 for liveness and startup).
-- A slow-booting app: add a `startupProbe` with `failureThreshold × periodSeconds` ≥ the boot time, instead of inflating liveness `initialDelaySeconds`.
+- Mechanisms: `httpGet` (any status 200–399 passes), `tcpSocket` (the port opens), `exec` (exit code 0), `grpc`.
+- Timing defaults: `initialDelaySeconds` 0, `periodSeconds` 10, `timeoutSeconds` 1, `failureThreshold` 3, `successThreshold` 1 (must be 1 for liveness and startup).
+- Without probes, a container counts as healthy and ready as soon as its process runs.
+- Probes are set per container. The pod is `READY` only when every container is ready.
 - ⚠️ "Restart when unhealthy" is **liveness**; readiness never restarts anything.
+
+### All three on one container
+
+This is the usual shape for a web app. Startup and liveness check the same thing; readiness decides about traffic.
 
 ```yaml
 apiVersion: v1
@@ -394,6 +656,8 @@ kind: Pod
 metadata:
   name: web-probes
   namespace: app
+  labels:
+    app: web-probes
 spec:
   containers:
     - name: web
@@ -414,22 +678,75 @@ spec:
           port: 80
 ```
 
+**Result:** `READY` goes from `0/1` to `1/1` within a few seconds, and `RESTARTS` stays 0.
+
+**Fails when:**
+
+| Failing probe | `k get po` shows | Event |
+|---|---|---|
+| liveness | `RESTARTS` climbs, then `CrashLoopBackOff` | `Liveness probe failed: …`, then `Container web failed liveness probe, will be restarted` |
+| readiness | `Running`, `READY 0/1`, no restarts | `Readiness probe failed: HTTP probe failed with statuscode: 404` |
+| startup | restarts after `failureThreshold × periodSeconds` | `Startup probe failed: …` |
+
+`connection refused` in the event means nothing listens on that port; a status code means the port is right and the path is wrong.
+
+### A command as the check
+
+Use `exec` when the app has no port, or health is a file or a CLI call. This pod breaks itself after 30 seconds:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: live-exec
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sh", "-c", "touch /tmp/ok; sleep 30; rm /tmp/ok; sleep 600"]
+      livenessProbe:
+        exec:
+          command: ["cat", "/tmp/ok"]    # exit 0 = healthy
+        initialDelaySeconds: 5
+        periodSeconds: 5
+```
+
+**Result:** healthy for 30 seconds. Then three failed checks (about 15 seconds) and a restart, which can take another 30 seconds because a shell running as PID 1 ignores SIGTERM. `RESTARTS` goes up each round.
+
+**Fails when:** the command isn't in the image. The probe fails every time, so a healthy app gets restarted.
+
+### A slow-booting app
+
+Add a `startupProbe` with `failureThreshold × periodSeconds` at least as long as the worst boot time. Raising liveness `initialDelaySeconds` instead delays the check after every restart, and still kills a boot that takes longer than you guessed.
+
+### Commands
+
 ```bash
-k run web-probes --image=nginx:1.27 -n app $do > web.yaml        # probes have no flags: add them by hand
+k run web-probes --image=nginx:1.27 -l app=web-probes -n app $do > web.yaml   # probes have no flags: add them by hand
 k explain pod.spec.containers.livenessProbe
 k apply -f web.yaml
 k get po web-probes -n app -w                                     # READY 0/1 → 1/1
+k expose po web-probes --port=80 -n app
+k get endpointslices -l kubernetes.io/service-name=web-probes -n app   # readiness decides what's listed
 k describe po web-probes -n app | sed -n '/Events/,$p'            # "Liveness probe failed: …"
-k get endpointslices -l kubernetes.io/service-name=web -n app     # readiness decides what's listed
+k get po web-probes -n app -o jsonpath='{.status.containerStatuses[0].restartCount}'
+k edit deploy web -n app                                          # on a Deployment, add or fix a probe in place
+k replace --force -f web.yaml                                     # on a bare pod, probes can't be edited: recreate it
+k delete po/web-probes svc/web-probes po/live-exec -n app
 ```
 
 ## Resources and QoS
 
-- The scheduler places pods by **requests**. cgroups enforce **limits**: over the CPU limit → throttled; over the memory limit → **OOMKilled** (exit code 137).
-- QoS: **Guaranteed** = every container has CPU and memory requests equal to limits (limits alone also work; requests default to them). **Burstable** = something set, not Guaranteed. **BestEffort** = nothing set, evicted first.
-- Units: `500m` = 0.5 CPU; `128Mi` (mebibytes) ≠ `128M` (megabytes).
-- ⚠️ `128m` memory means 0.128 bytes, a classic typo.
-- A running pod's resources change in place only through the `resize` subresource (stable since v1.35, checked on kubernetes.io 2026-12-14); a plain edit is rejected.
+Requests tell the scheduler how much room a container needs; limits cap what it may use at runtime. Without them, one container can starve a whole node.
+
+- The scheduler places pods by **requests**, not by real usage. cgroups enforce **limits**: over the CPU limit → throttled; over the memory limit → **OOMKilled** (exit code 137).
+- Units: `500m` = 0.5 CPU; `128Mi` (mebibytes) ≠ `128M` (megabytes). ⚠️ `128m` memory means 0.128 bytes, a classic typo.
+- Limits without requests: the requests are set equal to the limits. Requests without limits: no cap.
+- Set them per container; the scheduler adds them up for the pod. `spec.resources` for the whole pod also exists (beta, on by default since v1.34).
+- QoS class is worked out from these fields when the pod is created and never changes afterwards.
+
+### Requests and limits on a container
 
 ```yaml
 apiVersion: v1
@@ -450,21 +767,89 @@ spec:
           memory: 256Mi
 ```
 
+**Result:** `k describe no <node>` lists the pod under `Non-terminated Pods` with `100m` and `128Mi`, and its share is taken from the node's `Allocatable`.
+
+**Fails when:**
+
+| Mistake | What you see |
+|---|---|
+| requests bigger than any node's free room | `Pending`, event `FailedScheduling … Insufficient cpu` (or `memory`) |
+| memory use above the limit | `OOMKilled`, exit code 137, then `CrashLoopBackOff` |
+| CPU use above the limit | nothing in kubectl: the app is just slow |
+| request larger than limit | rejected: `must be less than or equal to cpu limit` |
+
+### The three QoS classes
+
+QoS decides who is evicted first when a node runs out of memory. You don't set it; you get it from the resources.
+
+| Class | Condition | Evicted |
+|---|---|---|
+| `Guaranteed` | every container has CPU **and** memory limits, with requests equal to them (or left out) | last |
+| `Burstable` | something is set, but not Guaranteed | second |
+| `BestEffort` | nothing set on any container | first |
+
+The `sized` pod above is `Burstable`. This one is `Guaranteed`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: guaranteed
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: nginx:1.27
+      resources:
+        limits:                  # no requests: they default to these values
+          cpu: 200m
+          memory: 128Mi
+```
+
+**Result:** `k get po guaranteed -n app -o jsonpath='{.status.qosClass}'` prints `Guaranteed`. A pod from plain `k run` prints `BestEffort`.
+
+**Fails when:** one container out of several has no limits, or only memory is set. The whole pod drops to `Burstable`.
+
+### Resize a running pod
+
+Use it to change CPU or memory without recreating the pod. It works only through the `resize` subresource (stable since v1.35; kubernetes.io, checked 2026-12-22).
+
 ```bash
+k patch po sized -n app --subresource resize --patch '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"150m"}}}]}}'
+k get po sized -n app -o jsonpath='{.spec.containers[0].resources.requests.cpu} {.status.containerStatuses[0].restartCount}'   # 150m 0
+```
+
+**Result:** the new value applies with no restart, unless the container sets a `resizePolicy` of `RestartContainer`.
+
+**Fails when:** you use a plain `k edit` or `k apply`, which is rejected; when the change would alter the QoS class, also rejected; or when the node has no room, which leaves a `PodResizePending` condition with reason `Deferred` or `Infeasible`. In a Deployment, change the template instead: that rolls new pods.
+
+### Commands
+
+```bash
+k run sized --image=nginx:1.27 -n app $do > sized.yaml           # k run has no --requests/--limits any more: add them by hand
+k apply -f sized.yaml
+k create deploy web --image=nginx:1.27 -n app
 k set resources deploy/web --requests=cpu=100m,memory=64Mi -n app                    # every container
 k set resources deploy/web -c nginx --requests=cpu=100m,memory=128Mi --limits=cpu=200m,memory=256Mi -n app
-k get po sized -n app -o jsonpath='{.status.qosClass}'
-k patch po sized -n app --subresource resize --patch '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"150m"}}}]}}'   # in place
+k get po -n app -o custom-columns=NAME:.metadata.name,QOS:.status.qosClass
+k edit po sized -n app --subresource resize                                          # in place, in an editor
+k describe no w1 | sed -n '/Allocated resources/,/Events/p'                          # requests already taken on a node
 k describe po sized -n app | grep -A3 'Last State'                                   # Reason: OOMKilled, Exit Code: 137
-k top po -n app                                                                      # needs metrics-server (topic 03)
+k top po -n app                                                                      # real usage; needs metrics-server (topic 03)
 ```
 
 ## LimitRange and ResourceQuota
 
-- **LimitRange**: per container or pod in a namespace. Sets default requests/limits and enforces min, max and ratio.
-- **ResourceQuota**: caps namespace **totals** (`requests.cpu`, `limits.memory`, `pods`, `count/deployments.apps`, …).
+Both keep a namespace in check. A **LimitRange** acts on each container: defaults, minimum, maximum. A **ResourceQuota** caps the total for the whole namespace. They're often used together, because a quota forces every pod to declare resources and the LimitRange fills them in.
+
+- Both are checked when a pod is created. Running pods aren't touched when you add or change one.
 - With a quota on `requests.*` or `limits.*`, a pod that doesn't declare them is **rejected**, unless a LimitRange supplies defaults.
 - ⚠️ A blocked Deployment shows no pod errors: the `FailedCreate … exceeded quota` events are on its **ReplicaSet**.
+- `k create quota` exists; there is no generator for a LimitRange, so copy one from the docs (search "limit range").
+
+### LimitRange: defaults and bounds per container
+
+Use it when pods should get sane values without everyone writing them.
 
 ```yaml
 apiVersion: v1
@@ -474,30 +859,78 @@ metadata:
   namespace: capped
 spec:
   limits:
-    - type: Container
+    - type: Container             # Pod and PersistentVolumeClaim also exist
       defaultRequest:
         cpu: 100m
         memory: 128Mi
       default:                    # default limits
         cpu: 500m
         memory: 256Mi
+      max:                        # optional: a higher limit is rejected
+        cpu: "1"
 ```
+
+**Result:** a pod created without resources gets them filled in: `k get po <pod> -n capped -o jsonpath='{.spec.containers[0].resources}'` shows `100m` requested and `500m` as the limit.
+
+**Fails when:** a container asks for more than `max`: `maximum cpu usage per Container is 1, but limit is 2`. ⚠️ A container that sets only a request above the default limit is rejected too, because the default limit is added first: `must be less than or equal to cpu limit`.
+
+### ResourceQuota: totals per namespace
+
+Use it to cap how much a team or a namespace can take, in resources or in number of objects.
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: q1
+  namespace: capped
+spec:
+  hard:
+    pods: "5"
+    requests.cpu: "1"
+    limits.memory: 2Gi
+    count/deployments.apps: "3"   # count/<resource>.<group>; core kinds have no group
+```
+
+**Result:** `k describe quota q1 -n capped` shows a `Used` and a `Hard` column per line.
+
+**Fails when:**
+
+| Situation | Message |
+|---|---|
+| a bare pod goes over the total | `exceeded quota: q1, requested: pods=1, used: pods=5, limited: pods=5` |
+| a pod doesn't declare a capped resource | `failed quota: q1: must specify requests.cpu for: app` |
+| a Deployment goes over it | `READY 3/5` and no failing pod; the message is in the ReplicaSet's events |
+
+### Commands
 
 ```bash
 k create ns capped
 k create quota q1 --hard=pods=5,requests.cpu=1,limits.memory=2Gi -n capped
 k create quota q1 --hard=pods=5,requests.cpu=1 -n capped $do > quota.yaml
+k apply -f limitrange.yaml                                  # the LimitRange above
 k describe quota -n capped                                  # used vs hard
-k describe limitrange -n capped
+k describe limitrange -n capped                             # a table of min, max and defaults
+k create deploy big --image=nginx:1.27 --replicas=8 -n capped
+k get deploy big -n capped                                  # READY 5/8
 k describe rs -n capped                                     # FailedCreate events land here
-k delete quota q1 -n capped
+k patch quota q1 -n capped --type=merge -p '{"spec":{"hard":{"pods":"10"}}}'   # raise it; the RS retries by itself
+k delete ns capped                                          # removes both with it
 ```
 
 ## Init and sidecar containers
 
-- Init containers run **one at a time, each to completion**, before the app containers. Pod status: `Init:0/2`, `Init:Error`, `Init:CrashLoopBackOff`.
-- A **native sidecar** is an init container with `restartPolicy: Always`: it starts before the app, runs alongside it, and stops after it (which matters for Jobs).
-- Logs of an init container need `-c <name>`.
+Some work must happen before the app starts: wait for a database, fetch or generate files. Some must run beside it for its whole life: ship logs, refresh credentials. Both go in `initContainers`; `restartPolicy: Always` on the entry makes the difference.
+
+- Init containers run **one at a time, in order, each to completion**, before the app containers. If one fails, it's retried and the app doesn't start.
+- A **native sidecar** is an init container with `restartPolicy: Always` (stable since v1.33). It starts before the app, runs alongside it, and stops after it, so it doesn't keep a Job from finishing.
+- Pod status: `Init:0/2` (none of 2 done), `Init:Error`, `Init:CrashLoopBackOff`, then `PodInitializing`, then `Running`.
+- Plain init containers can't have probes; sidecars can. A sidecar counts in `READY` (`2/2`).
+- ⚠️ Logs of an init container need `-c <name>`.
+
+### Init containers: wait, then prepare files
+
+Use it for one-time setup. The first one waits for a Service, the second writes a page that nginx serves.
 
 ```yaml
 apiVersion: v1
@@ -508,12 +941,45 @@ metadata:
 spec:
   initContainers:
     - name: wait-db
+      image: busybox:1.28          # as in the docs, with the full name
+      command: ["sh", "-c", "until nslookup db.app.svc.cluster.local; do sleep 2; done"]
+    - name: make-page
       image: busybox:1.36
-      command: ["sh", "-c", "until nslookup db; do sleep 2; done"]
-    - name: log-shipper           # native sidecar
+      command: ["sh", "-c", "echo ready > /work/index.html"]
+      volumeMounts:
+        - name: html
+          mountPath: /work         # same volume, its own path
+  containers:
+    - name: app
+      image: nginx:1.27
+      volumeMounts:
+        - name: html
+          mountPath: /usr/share/nginx/html
+  volumes:
+    - name: html
+      emptyDir: {}
+```
+
+**Result:** `Init:0/2` until a Service called `db` exists, then `Init:1/2`, `PodInitializing` and `Running`. `k exec web-with-helpers -n app -- curl -s localhost` prints `ready`.
+
+**Fails when:** an init container exits non-zero: `Init:Error`, then `Init:CrashLoopBackOff`. With `restartPolicy: Never` on the pod, the whole pod goes to `Failed` instead of retrying. An init container that never ends leaves the pod in `Init:N/M` with no error at all; read its logs.
+
+### Native sidecar: a helper that keeps running
+
+Use it for a helper that must be up before the app and outlive it, such as a log shipper or proxy.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-sidecar
+  namespace: app
+spec:
+  initContainers:
+    - name: log-shipper
       image: busybox:1.36
-      restartPolicy: Always
-      command: ["sh", "-c", "tail -F /logs/app.log"]
+      restartPolicy: Always        # this line makes it a sidecar
+      command: ["sh", "-c", "tail -F /logs/access.log"]
       volumeMounts:
         - name: logs
           mountPath: /logs
@@ -522,25 +988,42 @@ spec:
       image: nginx:1.27
       volumeMounts:
         - name: logs
-          mountPath: /logs
+          mountPath: /var/log/nginx    # nginx writes real files here
   volumes:
     - name: logs
       emptyDir: {}
 ```
 
+**Result:** `READY 2/2`. After `k exec web-sidecar -c app -n app -- curl -s localhost`, `k logs web-sidecar -c log-shipper -n app` shows the request.
+
+**Fails when:** you forget `restartPolicy: Always`. The container is then a plain init container that never ends, and the pod stays in `Init:0/1` forever.
+
+### Commands
+
 ```bash
 k run web-with-helpers --image=nginx:1.27 -n app $do > helpers.yaml   # add initContainers by hand
+k explain pod.spec.initContainers.restartPolicy
 k apply -f helpers.yaml
 k get po web-with-helpers -n app -w                                   # Init:0/2 until Service db exists
-k logs web-with-helpers -c wait-db -n app
-k describe po web-with-helpers -n app | sed -n '/Init Containers/,/Containers:/p'
+k logs web-with-helpers -c wait-db -n app                             # can't resolve 'db…': that's what it waits for
+k create svc clusterip db --tcp=5432:5432 -n app                      # releases it; no backend needed for DNS
+k describe po web-with-helpers -n app | sed -n '/Init Containers/,/^Containers:/p'   # state of each one
+k delete po web-with-helpers web-sidecar -n app $now
 ```
 
 ## Multi-container pods
 
+Containers that must run on the same node and share a network address or files go in one pod. If the two parts could scale separately, use two Deployments instead.
+
 - Containers in a pod share the network namespace: they talk on `localhost:<port>` and can't both bind the same port.
-- Share files through a volume (`emptyDir`) mounted into each container.
+- Files aren't shared by default. Mount the same volume (usually `emptyDir`) into each container.
+- They start together, in no useful order. If one must be up first, make it a [native sidecar](#init-and-sidecar-containers).
+- `READY 1/2` means one of two containers isn't ready. `k describe po` shows which.
 - `-c` picks the container for `logs` and `exec`; without it kubectl uses the `kubectl.kubernetes.io/default-container` annotation or the first container.
+
+### Talk over localhost
+
+Use it for a proxy, an adapter or a poller next to the app.
 
 ```yaml
 apiVersion: v1
@@ -557,16 +1040,63 @@ spec:
       command: ["sh", "-c", "while true; do wget -qO- localhost; sleep 5; done"]
 ```
 
+**Result:** `READY 2/2`, and `k logs duo -c poller -n app` shows nginx's HTML every 5 seconds. No Service is involved.
+
+**Fails when:** both containers use the same port. The second one crashes with `bind() to 0.0.0.0:80 failed (98: Address already in use)`, and the pod shows `1/2` with `CrashLoopBackOff`.
+
+### Share files
+
+Use it when one container produces files that another serves or ships.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: shared
+  namespace: app
+spec:
+  containers:
+    - name: writer
+      image: busybox:1.36
+      command: ["sh", "-c", "while true; do date > /out/index.html; sleep 5; done"]
+      volumeMounts:
+        - name: html
+          mountPath: /out                      # each container picks its own path
+    - name: web
+      image: nginx:1.27
+      volumeMounts:
+        - name: html
+          mountPath: /usr/share/nginx/html
+          readOnly: true
+  volumes:
+    - name: html
+      emptyDir: {}                             # lives as long as the pod
+```
+
+**Result:** `k exec shared -c web -n app -- curl -s localhost` prints a date that changes every 5 seconds.
+
+**Doesn't do:** outlive the pod. A container restart keeps the `emptyDir`; deleting the pod removes it.
+
+### Commands
+
 ```bash
-k apply -f duo.yaml                                                   # the manifest above
+k run duo --image=nginx:1.27 -n app $do > duo.yaml                    # k run makes one container: copy the entry for the second
+k apply -f duo.yaml
 k get po duo -n app -o jsonpath='{.spec.containers[*].name}'          # container names don't Tab-complete
 k logs duo -c poller -n app
+k logs duo --all-containers -n app
 k exec -it duo -c nginx -n app -- sh
+k get po duo -n app -o jsonpath='{range .status.containerStatuses[*]}{.name}{" ready="}{.ready}{"\n"}{end}'
+k delete po duo shared -n app $now
 ```
 
 ## Putting it together
 
-The `full` pod: every section above in one manifest, to keep as a reference skeleton.
+The `full` pod has every section above in one manifest. Keep it as a reference skeleton, and practise writing it with only `k explain` for help.
+
+- It stays in `Init:0/2` until a Service called `db` exists. A missing ConfigMap `app` looks the same, because volumes are mounted before the init containers run: check the events for `FailedMount`.
+- Without Secret `db`, the init containers finish, then the app container shows `CreateContainerConfigError`.
+- Pod level: `initContainers`, `containers`, `volumes`. Container level: everything else. `unknown field` on apply usually means a field is at the wrong level or misspelled.
 
 ```yaml
 apiVersion: v1
@@ -577,12 +1107,12 @@ metadata:
 spec:
   initContainers:
     - name: wait-db
-      image: busybox:1.36
-      command: ["sh", "-c", "until nslookup db; do sleep 2; done"]
+      image: busybox:1.28
+      command: ["sh", "-c", "until nslookup db.app.svc.cluster.local; do sleep 2; done"]
     - name: log-shipper           # native sidecar
       image: busybox:1.36
       restartPolicy: Always
-      command: ["sh", "-c", "tail -F /logs/app.log"]
+      command: ["sh", "-c", "tail -F /logs/access.log"]
       volumeMounts:
         - name: logs
           mountPath: /logs
@@ -628,13 +1158,21 @@ spec:
           mountPath: /etc/app
           readOnly: true
         - name: logs
-          mountPath: /logs
+          mountPath: /var/log/nginx
   volumes:
     - name: cfg
       configMap:
         name: app
     - name: logs
       emptyDir: {}
+```
+
+**Result:** once `app`, `db` and the Service exist, `k get po full -n app` shows `READY 2/2` (the app and the sidecar) and `Running`. `k exec full -c app -n app -- printenv MODE DB_PASS POD_NAME` prints all three values.
+
+```bash
+k apply --dry-run=server -f full.yaml     # catches misplaced and misspelled fields before anything is created
+k apply -f full.yaml
+k get po full -n app -w
 ```
 
 ## Lab: build (~60 min)
