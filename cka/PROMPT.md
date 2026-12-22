@@ -41,7 +41,8 @@ git show, git diff and git log -p; CLAUDE.md has the exclusions.
 
 PER TOPIC FILE (NN-topic.md), per the learning-curriculum skill: header (docs URLs,
 Lab-verified line); Objectives; Flashcards link; Mental model; CONCEPT SECTIONS (below);
-Lab build (Verify line per step); Lab break/fix (failure injection, each fix collapsed);
+Lab build (Verify line per step); Lab break/fix (failure injection, linked to the ladder in
+troubleshooting-method.md, each fix collapsed and naming its rung);
 Edge cases; Quiz at the end (10-15 scenario + timed hands-on items, one collapsed answer per
 item, fresh namespace first, state-changing items last with cleanup, 80% pass, then a
 '### Score → action' table: pass mark or better → log it and sit the gate; 1-2 below → reread
@@ -65,7 +66,8 @@ the second. Length follows the concept, with no bullet or line cap. Parts, in th
   5. A field table (field | where | notes) when three or more fields are easy to confuse.
 No padding: no history, no repeated points, no line-by-line retelling of a manifest.
 
-ALSO: 00-terminal-speed.md, progress.md (hours/status/score, killer.sh checkpoints tied to
+ALSO: 00-terminal-speed.md, troubleshooting-method.md (the ladder; extend it when a topic adds a
+layer), progress.md (hours/status/score, killer.sh checkpoints tied to
 completion), exam-playbook.md (pacing, triage, verification, killer.sh strategy),
 taper.md (last 3–4 days, readiness criteria).
 

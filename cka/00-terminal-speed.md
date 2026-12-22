@@ -338,7 +338,7 @@ set expandtab tabstop=2 shiftwidth=2 autoindent number
 
 ## Lab: break/fix (~10 min)
 
-Small faults that waste minutes in the exam. Have someone inject them, or run them in a random order, and find each cause from its symptom. B1–B3 and B5 affect only the current shell; if you get lost, open a new one.
+Small faults that waste minutes in the exam. Have someone inject them, or run them in a random order, and find each cause from its symptom. These sit below rung 1 of the [troubleshooting ladder](troubleshooting-method.md#the-ladder): rule out your own shell first. B1–B3 and B5 affect only the current shell; if you get lost, open a new one.
 
 | # | Inject | Symptom |
 |---|---|---|

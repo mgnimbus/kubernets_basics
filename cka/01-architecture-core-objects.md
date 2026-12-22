@@ -2,7 +2,7 @@
 
 Back to: [Progress](progress.md) · [Flashcards](FLASHCARDS.md#01-architecture-and-core-objects) · [00 Terminal speed](00-terminal-speed.md)
 
-**Domain:** Cluster Architecture (25%), and the base for every other topic · **Est.:** 4h (1h sections + cards, 2h lab, 1h quiz + review) · **Prereqs:** [00](00-terminal-speed.md) (`k` alias, `$do` = `--dry-run=client -o yaml`, `$now` = `--force --grace-period 0`)
+**Domain:** Cluster Architecture (25%), and the base for every other topic · **Est.:** 5h (2h sections + cards, 1.5h labs, 1h quiz + review, ½h gate) · **Prereqs:** [00](00-terminal-speed.md) (`k` alias, `$do` = `--dry-run=client -o yaml`, `$now` = `--force --grace-period 0`)
 
 **Docs to know:** Concepts → Overview → Components · Workloads → Pods / ReplicaSet / Deployments · Overview → Namespaces, Labels and Selectors · [kubectl Quick Reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/)
 
@@ -692,7 +692,7 @@ On the lab CP node:
 
 ## Lab: break/fix (~45 min)
 
-Ideally get someone (or Claude) to inject these without telling you which is which. Otherwise run them in a random order. Diagnose each using only `get`, `describe`, `logs` and `events`.
+Ideally get someone (or Claude) to inject these without telling you which is which. Otherwise run them in a random order. Diagnose each with the [troubleshooting ladder](troubleshooting-method.md#the-ladder): symptom → evidence → one hypothesis → smallest fix → verify. Use only `get`, `describe`, `logs` and `events` before the fix, and note the rung where you found it.
 
 | # | Inject | Symptom to recognise |
 |---|---|---|
@@ -705,32 +705,32 @@ Ideally get someone (or Claude) to inject these without telling you which is whi
 
 <details><summary>B1 fix</summary>
 
-The new ReplicaSet can't pull the image; the old ReplicaSet keeps serving. → `k rollout undo deploy/web -n app` → verify with `k rollout status deploy/web -n app`.
+Rung 2. The new ReplicaSet can't pull the image; the old ReplicaSet keeps serving. → `k rollout undo deploy/web -n app` → verify with `k rollout status deploy/web -n app`.
 </details>
 
 <details><summary>B2 fix</summary>
 
-`false` exits 1 immediately, so the container restarts forever. → recreate it with a long-running command (`-- sleep 3600`) → verify `k get po crash -n app` is `Running`.
+Rung 3. `false` exits 1 immediately, so the container restarts forever. → recreate it with a long-running command (`-- sleep 3600`) → verify `k get po crash -n app` is `Running`.
 </details>
 
 <details><summary>B3 fix</summary>
 
-No node has 64 CPUs, so the scheduler can't place it. → lower `requests.cpu` (e.g. `100m`) and `k replace --force -f big.yaml` → verify the pod is `Running`.
+Rung 2. No node has 64 CPUs, so the scheduler can't place it. → lower `requests.cpu` (e.g. `100m`) and `k replace --force -f big.yaml` → verify the pod is `Running`.
 </details>
 
 <details><summary>B4 fix</summary>
 
-`spec.selector.matchLabels` must match `spec.template.metadata.labels`. → make them equal and apply again → verify `k get deploy -n app` shows the expected READY count.
+Before rung 1: the error is in the apply output. `spec.selector.matchLabels` must match `spec.template.metadata.labels`. → make them equal and apply again → verify `k get deploy -n app` shows the expected READY count.
 </details>
 
 <details><summary>B5 fix</summary>
 
-No scheduler, so no `FailedScheduling` events and nothing gets a node. → `sudo mv /tmp/kube-scheduler.yaml /etc/kubernetes/manifests/` → verify `k get po -n kube-system -l component=kube-scheduler` is `Running` and the pending pods get scheduled.
+Rung 2 shows no events, rung 6 shows why. No scheduler, so no `FailedScheduling` events and nothing gets a node. → `sudo mv /tmp/kube-scheduler.yaml /etc/kubernetes/manifests/` → verify `k get po -n kube-system -l component=kube-scheduler` is `Running` and the pending pods get scheduled.
 </details>
 
 <details><summary>B6 fix</summary>
 
-The referenced ConfigMap doesn't exist. → `k create cm missing -n app` (or fix the reference) → verify the pod reaches `Running`.
+Rung 2. The referenced ConfigMap doesn't exist. → `k create cm missing -n app` (or fix the reference) → verify the pod reaches `Running`.
 </details>
 
 ## Edge cases that cost points
@@ -770,7 +770,7 @@ k get po -n quiz1 --show-labels      # 3 pods with app=api,team=core
 
 <details><summary>Answer</summary>
 
-No scheduler is running; with one present you'd at least see `FailedScheduling`. Check `k get po -n kube-system -l component=kube-scheduler` and `ls /etc/kubernetes/manifests/`. → [Pod status and events](#pod-status-and-events)
+Rung 6 of the [ladder](troubleshooting-method.md#the-ladder): no scheduler is running; with one present you'd at least see `FailedScheduling`. Check `k get po -n kube-system -l component=kube-scheduler` and `ls /etc/kubernetes/manifests/`. → [Pod status and events](#pod-status-and-events)
 </details>
 
 **4.** Without the docs, find whether `ingressclasses` and `persistentvolumeclaims` are namespaced, and their short names.

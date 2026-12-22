@@ -35,7 +35,7 @@ These two phrases count as the user's explicit confirmation to run the lab workf
   - recursive searches: `grep -r --exclude-dir=challenge --exclude-dir=drills …`
   - `git show`, `git diff` and `git log -p`: add `-- . ':(exclude,glob)**/challenge/**' ':(exclude,glob)**/drills/**'`
   - in a review, judge the gate from these rules, the file names and the challenge log, and say that the content wasn't reviewed.
-- Topic files `cka/NN-topic.md`: header (with a `Lab-verified:` line) → Objectives → Flashcards (link) → Mental model → concept sections → Lab build (a `Verify:` line per step) → Lab break/fix (each fix in its own `<details>`) → Edge cases → Quiz (one collapsed answer per item, 80% pass, ending with a `### Score → action` table) → Done criteria (incl. the challenge gate).
+- Topic files `cka/NN-topic.md`: header (with a `Lab-verified:` line) → Objectives → Flashcards (link) → Mental model → concept sections → Lab build (a `Verify:` line per step) → Lab break/fix (linked to the ladder in `cka/troubleshooting-method.md`; each fix in its own `<details>`, naming its rung) → Edge cases → Quiz (one collapsed answer per item, 80% pass, ending with a `### Score → action` table) → Done criteria (incl. the challenge gate).
 - **Concept sections** (`## <Object or concept>`): someone who has forgotten the topic can do every task in the section without opening the docs. The depth benchmarks are `k8s_basics.md` (don't edit it) and `cka/00-terminal-speed.md`: match their most detailed sections. Length follows the concept, with no bullet or line cap. Parts, in this order:
   1. an opening of 1–3 sentences: what it is and the problem it solves;
   2. bullets: behaviour, defaults, limits, and the rule that bites (⚠️);

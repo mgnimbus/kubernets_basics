@@ -2,7 +2,7 @@
 
 Back to: [Progress](progress.md) · [Flashcards](FLASHCARDS.md#02-app-config) · [01 Architecture](01-architecture-core-objects.md)
 
-**Domain:** Workloads & Scheduling (15%). Resource and QoS issues also come up a lot in Troubleshooting. · **Est.:** 4h · **Prereqs:** [01](01-architecture-core-objects.md)
+**Domain:** Workloads & Scheduling (15%). Resource and QoS issues also come up a lot in Troubleshooting. · **Est.:** 6h (2.5h sections + cards, 1¾h labs, 1h quiz + review, ¾h gate) · **Prereqs:** [01](01-architecture-core-objects.md)
 
 **Docs to know:** Tasks → Configure Pods and Containers → *Configure a Pod to Use a ConfigMap*, *Configure Liveness, Readiness and Startup Probes*, *Assign Memory/CPU Resources* · Concepts → Workloads → Pods → *Sidecar Containers* / *Init Containers* · Policy → *Limit Ranges* / *Resource Quotas*
 
@@ -1194,6 +1194,8 @@ k get po full -n app -w
 
 ## Lab: break/fix (~45 min)
 
+Inject these in a random order. Diagnose each with the [troubleshooting ladder](troubleshooting-method.md#the-ladder): symptom → evidence → one hypothesis → smallest fix → verify. Note the rung where you found it.
+
 | # | Inject | Symptom |
 |---|---|---|
 | B1 | a pod with `configMapKeyRef` to a missing key | `CreateContainerConfigError` |
@@ -1206,37 +1208,37 @@ k get po full -n app -w
 
 <details><summary>B1 fix</summary>
 
-The key isn't in the ConfigMap. → add the key, or set `optional: true` on the ref → verify the pod reaches `Running`.
+Rung 2. The key isn't in the ConfigMap. → add the key, or set `optional: true` on the ref → verify the pod reaches `Running`.
 </details>
 
 <details><summary>B2 fix</summary>
 
-The kubelet can't mount a missing Secret. → create secret `nope` (or fix the name) → verify the pod leaves `ContainerCreating`.
+Rung 2. The kubelet can't mount a missing Secret. → create secret `nope` (or fix the name) → verify the pod leaves `ContainerCreating`.
 </details>
 
 <details><summary>B3 fix</summary>
 
-The probe targets a port nothing listens on, so the kubelet keeps restarting the container. → set the probe port to 80 → verify the restart count stops climbing.
+Rung 2. The probe targets a port nothing listens on, so the kubelet keeps restarting the container. → set the probe port to 80 → verify the restart count stops climbing.
 </details>
 
 <details><summary>B4 fix</summary>
 
-`128m` is 0.128 bytes. → use `128Mi` → verify `k get po` shows `Running` and no `OOMKilled`.
+Rung 2 or 3, depending on whether the container starts. `128m` is 0.128 bytes. → use `128Mi` → verify `k get po` shows `Running` and no `OOMKilled`.
 </details>
 
 <details><summary>B5 fix</summary>
 
-The ReplicaSet can't create more pods: `k describe rs -n <ns>` shows `exceeded quota`. → raise the quota or scale down → verify `k get deploy` READY matches the replicas.
+Rung 4. The ReplicaSet can't create more pods: `k describe rs -n <ns>` shows `exceeded quota`. → raise the quota or scale down → verify `k get deploy` READY matches the replicas.
 </details>
 
 <details><summary>B6 fix</summary>
 
-The init container exits 1, so the app never starts. → `k logs <pod> -c <init> -n <ns>`, then fix the command → verify the pod passes `Init:1/1`.
+Rung 3, with `-c`. The init container exits 1, so the app never starts. → `k logs <pod> -c <init> -n <ns>`, then fix the command → verify the pod passes `Init:1/1`.
 </details>
 
 <details><summary>B7 fix</summary>
 
-The registry needs credentials. → `k create secret docker-registry regcred … -n <ns>` and add `imagePullSecrets` to the pod (or its ServiceAccount) → verify the image pulls.
+Rung 2. The registry needs credentials. → `k create secret docker-registry regcred … -n <ns>` and add `imagePullSecrets` to the pod (or its ServiceAccount) → verify the image pulls.
 </details>
 
 ## Edge cases that cost points
@@ -1384,7 +1386,7 @@ In `initContainers` with `restartPolicy: Always` (a native sidecar). → [Init a
 
 <details><summary>Answer</summary>
 
-`k describe rs -n <ns>` (and `k get events`): the ReplicaSet's `FailedCreate` events show quota, admission or ServiceAccount errors. → [LimitRange and ResourceQuota](#limitrange-and-resourcequota)
+Rung 4 of the [ladder](troubleshooting-method.md#the-ladder), the owner: `k describe rs -n <ns>` (and `k get events`). The ReplicaSet's `FailedCreate` events show quota, admission or ServiceAccount errors. → [LimitRange and ResourceQuota](#limitrange-and-resourcequota)
 </details>
 
 **14.** ⏱ (Run last: this changes the namespace.) Cap `quiz2` at 4 pods and `1Gi` total memory requests, then show the quota usage. What happens to a new pod with no memory request?

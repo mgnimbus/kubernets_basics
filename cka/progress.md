@@ -14,27 +14,30 @@ Status: ☐ not started · ◐ in progress · ☑ done (quiz ≥80%, done-criter
 |---|---|---|---|---|---|---|
 | 00 | [Terminal speed](00-terminal-speed.md) + [lab up](lab/README.md) | — | 2 | ☐ | — | |
 | 00v | [Vim basics](vim-basics.md) (vimtutor + drills) | — | 1 + 15 min/day | ◐ | — | vimtutor L1–2 done 14 Dec; daily practice below |
-| 01 | [Architecture & core objects](01-architecture-core-objects.md) | Arch 25% | 4 | ☐ | | |
-| 02 | [App config: ConfigMaps, Secrets, probes, resources, multi-container](02-app-config.md) | Workloads 15% | 4 | ☐ | | |
+| 01 | [Architecture & core objects](01-architecture-core-objects.md) | Arch 25% | 5 | ☐ | | |
+| 02 | [App config: ConfigMaps, Secrets, probes, resources, multi-container](02-app-config.md) | Workloads 15% | 6 | ☐ | | |
 | 03 | Rollouts/rollbacks, HPA, metrics-server | Workloads | 3 | ☐ | | |
 | 04 | Scheduling: nodeSelector, affinity, taints, priority, static pods | Workloads | 4 | ☐ | | |
 | 05 | Services, EndpointSlices, CoreDNS | Networking 20% | 5 | ☐ | | |
+| ⏱ | [Mixed timed set A](exam-playbook.md#mixed-timed-sets) (after 05: 6 tasks in 45 min from earlier quizzes, then review) | 00–05 | 1 | ☐ | | |
 | 06 | Ingress & Gateway API | Networking | 4 | ☐ | | |
 | 07 | NetworkPolicies | Networking | 4 | ☐ | | |
 | 08 | Storage: PV/PVC/SC, access modes, reclaim, dynamic | Storage 10% | 5 | ☐ | | |
 | 09 | RBAC, ServiceAccounts, kubeconfig/contexts | Arch | 5 | ☐ | | |
+| ⏱ | [Mixed timed set B](exam-playbook.md#mixed-timed-sets) (after 09: same rules) | 00–09 | 1 | ☐ | | |
 | 10 | kubeadm install, HA concepts, upgrade | Arch | 6 | ☐ | | |
 | 11 | etcd backup/restore | Arch | 3 | ☐ | | |
 | 12 | Helm & Kustomize | Arch | 4 | ☐ | | |
 | 13 | CRDs/operators, CNI/CSI/CRI | Arch | 3 | ☐ | | |
+| 🏁 | [Exam playbook](exam-playbook.md): read and rehearse (before killer.sh #1) | — | 0.5 | ☐ | | |
 | 🧪 | **killer.sh attempt #1** (after 13) | all | 4 | ☐ | | |
 | 14 | Troubleshooting: control plane, kubelet, nodes | Trouble 30% | 8 | ☐ | | |
 | 15 | Troubleshooting: apps, services, DNS, network | Trouble | 8 | ☐ | | |
 | 🧪 | **killer.sh attempt #2** (after 15 + weak-spot review) | all | 4 | ☐ | | |
-| 🏁 | Exam playbook + taper | — | 2 | ☐ | | |
-| | **Total** | | **~83** | | | |
+| 🏁 | [Taper](exam-playbook.md#taper-the-last-days) (last days, nothing new) | — | 1.5 | ☐ | | |
+| | **Total** | | **~88** | | | |
 
-Files for topics 03–15, the exam playbook and the taper get generated in batches as you move through the earlier topics.
+Files for topics 03–15 get generated in batches as you move through the earlier topics. For any break/fix work, use the [troubleshooting ladder](troubleshooting-method.md).
 
 ## Vim daily practice (15 min/day, Mon 14 – Mon 21 Dec, IST)
 
@@ -67,7 +70,9 @@ kubectl create deploy web --image=nginx:1.27 --replicas=2 --port=80 --dry-run=cl
 | Fri 1 Jan + weekend 2/3 Jan | 3 × 6h | 18 |
 | **Total by 3 Jan** | | **87** |
 
-The ~82h plan fits, but only just. Aim to finish topic 13 by about **27 Dec** (killer.sh #1) and topic 15 by about **1 Jan** (killer.sh #2). Use 2–4 Jan for the taper, then sit the exam 5–7 Jan.
+**Recount, 22 Dec 2026:** the plan is now ~88h (01 and 02 re-estimated, two mixed sets added), of which 86.5h come before the taper. From 22 Dec to 1 Jan there are 45h at the rates above, counting all of today, and the tracker shows no finished topic yet. So it doesn't fit: 41.5h are missing. The dates below are the original ones; what to change is still open.
+
+Aim to finish topic 13 by about **27 Dec** (killer.sh #1) and topic 15 by about **1 Jan** (killer.sh #2). Use 2–4 Jan for the taper, then sit the exam 5–7 Jan.
 
 ## When you have extra hours
 
