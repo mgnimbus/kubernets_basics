@@ -105,10 +105,15 @@ k exec env-demo -n app -- printenv GREETING MY_POD
 
 ## ConfigMap
 
-- Non-secret key/values; a key can hold a single value or a whole file.
-- Three ways into a pod: one key via `env[].valueFrom.configMapKeyRef`, all keys via `envFrom[].configMapRef`, files via a `configMap` volume.
-- ⚠️ Only volume mounts (not `subPath`) pick up edits, after the kubelet sync (up to about a minute). Env vars need a restart.
-- `immutable: true` blocks data changes (delete and recreate instead) and lets the kubelet stop watching it, which cuts apiserver load.
+A ConfigMap holds non-secret configuration as key/value pairs, outside the container image. The same image can then run in dev and prod with different settings.
+
+- A key holds either one value (`MODE: prod`) or a whole file (`app.conf: |`). Key names may use letters, digits, `-`, `_` and `.`.
+- All values are strings, so quote numbers and booleans in YAML (`"3"`, `"true"`). Unquoted, the apiserver rejects them. The total size limit is 1 MiB.
+- The pod and the ConfigMap must be in the same namespace.
+- ⚠️ Environment variables are fixed when the container starts. Only volume mounts pick up edits, within about a minute, and `subPath` mounts never do.
+- The examples are bare pods. In a Deployment the same fields go under `spec.template.spec`.
+
+The subsections below all use this one:
 
 ```yaml
 apiVersion: v1
@@ -118,21 +123,202 @@ metadata:
   namespace: app
 data:
   MODE: prod
-  app.conf: |
+  RETRIES: "3"             # quoted: values must be strings
+  app.conf: |              # a whole file under one key
     log_level=info
     port=8080
 ```
 
+### Create it from values, files or an env file
+
+The flag decides which keys you get, and the pod refers to those keys, so check them before you write the pod.
+
 ```bash
-k create cm app --from-literal=MODE=prod -n app
-k create cm app --from-literal=MODE=prod --from-file=app.conf --from-file=cfg=app.conf -n app $do > cm.yaml   # literal, file, file under key "cfg"
-k create cm app-env --from-env-file=app.env -n app        # env file: can't be combined with --from-literal/--from-file
-k apply -f cm.yaml
-k get cm app -n app -o yaml
-k edit cm app -n app                                          # volume consumers update; env consumers don't
-k rollout restart deploy/web -n app                           # pick up env changes
-k delete cm app -n app
+printf 'log_level=info\nport=8080\n' > app.conf
+printf 'MODE=prod\nRETRIES=3\n' > app.env
+k create cm app --from-literal=MODE=prod --from-literal=RETRIES=3 --from-file=app.conf -n app $do   # the manifest above
+k create cm app --from-file=cfg=app.conf -n app $do        # same file, but the key is "cfg"
+k create cm app-env --from-env-file=app.env -n app $do     # one key per line of the file
 ```
+
+| Flag | Keys you get |
+|---|---|
+| `--from-literal=MODE=prod` | `MODE` |
+| `--from-file=app.conf` | `app.conf` (the file name), holding the whole file |
+| `--from-file=cfg=app.conf` | `cfg`, holding the whole file |
+| `--from-file=conf.d/` | one key per file in the directory; subdirectories are ignored |
+| `--from-env-file=app.env` | `MODE` and `RETRIES`, one per line |
+
+**Fails when:** you mix `--from-env-file` with the other two (`from-env-file cannot be combined with from-file or from-literal`). ⚠️ `--from-file=app.env` gives no error, but you get one key called `app.env` instead of `MODE` and `RETRIES`.
+
+### One key as an environment variable
+
+Use it when the app needs a few values, or expects a different variable name from the key.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cm-one-key
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      env:
+        - name: APP_MODE           # the name the app sees
+          valueFrom:
+            configMapKeyRef:
+              name: app            # the ConfigMap
+              key: MODE            # the key inside it
+```
+
+**Result:** `k exec cm-one-key -n app -- printenv APP_MODE` prints `prod`. No other key reaches the container. To pass the value as a flag, use `$(APP_MODE)` in `command` or `args`, e.g. `args: ["--mode=$(APP_MODE)"]`.
+
+**Fails when:** the ConfigMap or the key is missing. The pod shows `CreateContainerConfigError`, and its events say `configmap "app" not found` or `couldn't find key MODE in ConfigMap app/app`. The kubelet keeps retrying, so the pod starts by itself once you create what's missing. With `optional: true` next to `key`, it starts without the variable instead.
+
+### Every key as environment variables
+
+Use it when the keys are already named the way the app expects.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cm-all-keys
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      envFrom:
+        - configMapRef:
+            name: app
+          # prefix: APP_           # optional: gives APP_MODE, APP_RETRIES, …
+```
+
+**Result:** `k exec cm-all-keys -n app -- printenv MODE RETRIES` prints `prod` and `3`. The file key arrives too, as a variable named `app.conf`: names may use any printable ASCII character except `=` (stable since v1.34; kubernetes.io, checked 2026-12-22; not tested on the lab). A shell can't read it as `$app.conf`, so mount file keys as a volume.
+
+**Fails when:** the ConfigMap is missing: `CreateContainerConfigError`, as above. A key you expected but that isn't in the ConfigMap gives no error; the variable just isn't there.
+
+**Doesn't do:** follow edits. After changing the ConfigMap, run `k rollout restart` on a Deployment, or recreate a bare pod.
+
+### Keys as files in a volume
+
+Use it for config files, or when the app can reload changes without a restart. It takes two parts: `volumes` names the ConfigMap, and `volumeMounts` places it in a container.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cm-files
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: config             # must match a name under volumes
+          mountPath: /etc/app      # a directory; hides anything the image has in it
+          readOnly: true
+  volumes:
+    - name: config
+      configMap:
+        name: app
+        items:                     # leave out to get one file per key
+          - key: app.conf
+            path: app.conf         # file name under mountPath
+```
+
+**Result:** `k exec cm-files -n app -- ls /etc/app` shows only `app.conf`. Without `items` it shows `MODE`, `RETRIES` and `app.conf`, each file holding that key's value. Edits to the ConfigMap reach the files within about a minute, but the app still has to reread them.
+
+**Fails when:** the ConfigMap, or a key listed in `items`, is missing. The pod stays in `ContainerCreating` with a `FailedMount` event. That is a different status from the env forms, which show `CreateContainerConfigError`. With `optional: true` under `configMap`, a missing ConfigMap gives an empty directory.
+
+### One file in a directory that already has files
+
+Use `subPath` when the target directory holds files you must keep. Mounting the volume at `/etc` would hide everything in it; this adds one file.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cm-subpath
+  namespace: app
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: config
+          mountPath: /etc/app.conf   # the full file path, not a directory
+          subPath: app.conf          # the key (or the path set in items)
+  volumes:
+    - name: config
+      configMap:
+        name: app
+```
+
+**Result:** `k exec cm-subpath -n app -- ls /etc/app.conf /etc/passwd` lists both: the new file and one from the image.
+
+**Fails when:** `subPath` doesn't match a key. You get an empty directory called `/etc/app.conf`, or a `not a directory` start error if the image already has a file there.
+
+**Doesn't do:** ⚠️ follow edits, ever. Recreate the pod to pick up a change.
+
+### Lock it with `immutable`
+
+Use it to rule out accidental edits, or on clusters with thousands of mounts: the kubelet stops watching the ConfigMap, which cuts apiserver load.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-v1             # a version in the name makes replacing it easier
+  namespace: app
+data:
+  MODE: prod
+immutable: true            # top level, beside data
+```
+
+**Result:** pods use it like any other ConfigMap, but changing `data` is rejected with `field is immutable when immutable is set`.
+
+**Doesn't do:** switch off again. Delete and recreate the ConfigMap, then recreate its pods, or create `app-v2` and point the Deployment at it.
+
+### Commands
+
+Save the four pods above as `cm-pods.yaml`, separated by `---`.
+
+```bash
+k create cm app --from-literal=MODE=prod --from-literal=RETRIES=3 --from-file=app.conf -n app $do > cm.yaml
+vim cm.yaml                                                 # add what the flags can't set, e.g. immutable
+k apply -f cm.yaml -f cm-pods.yaml
+k get po -n app                                             # all four Running
+k describe cm app -n app                                    # every key with its value
+k get cm app -n app -o jsonpath='{.data.app\.conf}'         # one key; escape the dot
+k explain pod.spec.volumes.configMap                        # field names, if you forget them
+
+k patch cm app -n app --type=merge -p '{"data":{"MODE":"dev","app.conf":"log_level=debug\n"}}'   # or: k edit cm app -n app
+k exec cm-one-key -n app -- printenv APP_MODE               # still prod: env is fixed at start
+k exec cm-files -n app -- cat /etc/app/app.conf             # log_level=debug after about a minute
+k exec cm-subpath -n app -- cat /etc/app.conf               # still log_level=info, and it stays that way
+k get po cm-one-key -n app -o yaml | k replace --force -f - # recreate a bare pod: printenv now says dev
+# k rollout restart deploy/web -n app                       # the same for a Deployment
+
+# update from a changed app.conf (plain create says AlreadyExists); pass every key: apply removes the ones you leave out
+k create cm app --from-literal=MODE=dev --from-literal=RETRIES=3 --from-file=app.conf -n app $do | k apply -f -
+k delete po cm-one-key cm-all-keys cm-files cm-subpath -n app $now
+k delete cm app -n app                                      # running pods keep their values; new ones can't start
+```
+
+| Field | Gives you | Follows edits | ConfigMap missing |
+|---|---|---|---|
+| `env[].valueFrom.configMapKeyRef` | one key, renamed if you like | no | `CreateContainerConfigError` |
+| `envFrom[].configMapRef` | every key, same names | no | `CreateContainerConfigError` |
+| `volumes[].configMap` | one file per key, or those in `items` | yes, within about a minute | `ContainerCreating` + `FailedMount` |
+| `volumeMounts[].subPath` | one file inside an existing directory | never | `ContainerCreating` + `FailedMount` |
 
 ## Secret
 
