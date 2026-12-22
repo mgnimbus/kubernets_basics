@@ -69,7 +69,7 @@ k explain pod.spec.containers.command
 
 - `env[]` sets single values; `envFrom[]` imports every key of a ConfigMap or Secret.
 - The downward API exposes pod facts: `fieldRef` (`metadata.name`, `spec.nodeName`, `status.podIP`) and `resourceFieldRef` (`limits.memory`).
-- ⚠️ `envFrom` silently skips keys that aren't valid env var names (e.g. `app.conf`); `k describe po` shows a warning event.
+- `envFrom` imports every key, including file keys such as `app.conf`: variable names may use any printable ASCII character except `=` (stable since v1.34; kubernetes.io for v1.37, checked 2026-12-22; not tested on the lab). ⚠️ A shell can't read `$app.conf`, so mount file keys as a volume.
 
 ```yaml
 apiVersion: v1
@@ -703,7 +703,7 @@ The registry needs credentials. → `k create secret docker-registry regcred …
 
 ## Edge cases that cost points
 - ⚠️ `subPath` mounts **never** pick up cm or secret updates.
-- `envFrom` silently skips keys that aren't valid env var names (e.g. `app.conf`). Check `k describe po` for a warning event.
+- `envFrom` imports `app.conf` as a variable with that name (v1.34 and later; docs checked 2026-12-22, not tested on the lab). The shell can't expand it, so an app that needs the file needs a volume. Older notes say such keys are skipped; that no longer applies.
 - Pasting plain text (not base64) into a Secret's `data:` gets it rejected or decoded to garbage. Use `stringData`.
 - ⚠️ A readiness probe never restarts anything. If the task says "restart when unhealthy", that's **liveness**.
 - `k set resources` with no `-c` changes every container in the template.

@@ -431,7 +431,7 @@ k set env deploy/web LOG=debug -n app
 k set env deploy/web --from=configmap/app -n app
 k set env deploy/web --list -n app
 ```
-⚠️ `envFrom` silently skips keys that aren't valid env names (e.g. `app.conf`).
+⚠️ `envFrom` imports file keys too (e.g. `app.conf`; docs for v1.37, not lab-tested), but a shell can't read `$app.conf`: mount files as a volume.
 
 → [Environment variables](02-app-config.md#environment-variables-and-the-downward-api)
 </details>
