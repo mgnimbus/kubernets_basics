@@ -4,14 +4,16 @@ Back to: [Progress](progress.md) · [Flashcards](FLASHCARDS.md#01-architecture-a
 
 **Domain:** Cluster Architecture (25%), and the base for every other topic · **Est.:** 5h (2h sections + cards, 1.5h labs, 1h quiz + review, ½h gate) · **Prereqs:** [00](00-terminal-speed.md) (`k` alias, `$do` = `--dry-run=client -o yaml`, `$now` = `--force --grace-period 0`)
 
-**Docs to know:** Concepts → Overview → Components · Workloads → Pods / ReplicaSet / Deployments · Overview → Namespaces, Labels and Selectors · [kubectl Quick Reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/)
+**Docs to know:** Concepts → Overview → Components · Getting started → Production environment → Container Runtimes · Workloads → Pods / ReplicaSet / Deployments · Overview → Namespaces, Labels and Selectors · [kubectl Quick Reference](https://kubernetes.io/docs/reference/kubectl/quick-reference/)
 
-**Lab-verified:** not yet (offline checks: yq parse, `bash -n`, field names through `kubectl`, 2026-12-22). Run every block on the lab and note anything that differs.
+**Lab-verified:** not yet (offline checks: yq parse, `bash -n`, field names through `kubectl`, 2026-12-25). Run every block on the lab and note anything that differs.
 
 **Setup:** the examples use namespace `app`: run `k create ns app` once per lab.
 
 ## Objectives
 - Name every control-plane and node component, what it does, and where it runs on a kubeadm cluster.
+- Map each component to its EKS equivalent, and say who operates it with a managed node group.
+- Find which container runtime a node uses, and explain what CRI and OCI each standardise.
 - Trace a `kubectl apply` from the API server to a running container.
 - Create, label, select and scale Pods, ReplicaSets, Deployments and Namespaces imperatively in seconds.
 - Tell namespaced resources from cluster-scoped ones, and find any resource's short name or API group.
@@ -19,7 +21,7 @@ Back to: [Progress](progress.md) · [Flashcards](FLASHCARDS.md#01-architecture-a
 
 ## Flashcards
 
-In [FLASHCARDS.md → 01 Architecture and Core Objects](FLASHCARDS.md#01-architecture-and-core-objects) (11 cards): the request path, then one per section below, in this order. Skim them daily while you're on 01 and 02.
+In [FLASHCARDS.md → 01 Architecture and Core Objects](FLASHCARDS.md#01-architecture-and-core-objects) (13 cards): the request path, then one per section below, in this order. Skim them daily while you're on 01 and 02.
 
 ## Mental model: a request's path
 
@@ -39,16 +41,70 @@ kubectl ──► kube-apiserver ──► authn ► authz (RBAC) ► mutating a
 
 A cluster is a set of small programs that each do one job and talk only through the apiserver. If you know which program does which job, and how it runs, a symptom tells you which one to look at.
 
-- **Control plane:** kube-apiserver (REST API, authn/authz/admission, the only etcd client), etcd (all cluster state), kube-scheduler (picks a node), kube-controller-manager (the reconcile loops: Deployment, ReplicaSet, Node, EndpointSlice, ServiceAccount, Job, …).
-- **Every node:** kubelet (systemd service, not a pod), the container runtime (containerd via CRI), kube-proxy (DaemonSet that programs the Service rules), the CNI agent (DaemonSet, e.g. `calico-node`).
-- kube-proxy uses iptables by default. nftables is the newer mode; IPVS is deprecated (kubernetes.io for v1.37, checked 2026-12-22).
-- cloud-controller-manager talks to a cloud for load balancers, routes and node lifecycle. The kubeadm lab doesn't run one.
+```text
+        kubectl
+           │ HTTPS :6443
+           ▼
+┌─ cp: control plane ──────────────────────────────────────────┐
+│                                                              │
+│  kube-scheduler ──► kube-apiserver ◄── kube-controller-mgr   │
+│                          │                                   │
+│                          ▼ :2379                             │
+│                        etcd                                  │
+│                                                              │
+│  plus everything in the box below: cp is a node too          │
+└──────────────────────────▲───────────────────────────────────┘
+                           │ kubelet, kube-proxy and the CNI agent
+                           │ watch the apiserver and report to it
+┌─ every node: cp, w1, w2 ─┴───────────────────────────────────┐
+│                                                              │
+│  kubelet ──CRI──► containerd ──► runc ──► containers         │
+│  kube-proxy ────► iptables rules for Services                │
+│  calico-node ───► pod network: IPs and routes                │
+│                                                              │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- Arrows show who opens the connection. The apiserver doesn't push work to the scheduler or the controllers: they watch it for changes and write their results back.
 - ⚠️ Running pods survive a control-plane outage. What stops is change: no scheduling, no scaling, no replacing of failed pods.
+- ⚠️ The kubelet, the runtime, kube-proxy and the CNI agent run on **every** node, `cp` included. Many diagrams show them only on workers.
+
+### Control plane: what each one does
+
+- **kube-apiserver** is the front door. It authenticates, authorizes, admits and validates every request, stores the object in etcd, and streams changes to everyone who watches. It keeps no state of its own, so an HA cluster runs several behind a load balancer.
+- **etcd** is the cluster's database: a key-value store holding every object, spec and status. Logs, metrics and images aren't in it.
+  - It needs a majority of members to accept writes: 3 members survive the loss of 1, and 5 survive 2. The lab has one member, so losing `/var/lib/etcd` means losing the cluster unless you have a snapshot (topic 11).
+  - ⚠️ By default the apiserver stores Secrets in etcd as plain text, so anyone who can read etcd or a snapshot can read them.
+- **kube-scheduler** picks a node for each pod that has none. It filters out nodes that can't take the pod (requests, taints, affinity, volumes), scores the rest, and writes the winner to `spec.nodeName`. It starts nothing, and it never moves a pod that's already placed.
+- **kube-controller-manager** is one process running many reconcile loops. Each one compares desired state with actual state and fixes the difference:
+
+  | Loop | What it does |
+  |---|---|
+  | Deployment | creates and scales ReplicaSets |
+  | ReplicaSet | creates and deletes pods to match `replicas` |
+  | Node | marks a silent node `Unknown`, taints it, and evicts its pods about 5 minutes later |
+  | EndpointSlice | lists the ready pod IPs behind each Service |
+  | ServiceAccount | creates the `default` ServiceAccount in each namespace |
+  | Job, CronJob, Namespace, … | the same pattern for their own kinds |
+
+- **cloud-controller-manager** (optional) talks to a cloud API for load balancers, routes and node details. The kubeadm lab doesn't run one, so a `type: LoadBalancer` Service stays `<pending>`.
+
+### Every node: what each one does
+
+- **kubelet** is the node's agent. It registers the node, watches for pods bound to it, asks the runtime to start them, mounts volumes, runs the probes and reports status. It also serves port 10250, which the apiserver calls for `k logs` and `k exec`. It's a systemd service because something has to start the first containers.
+- **Container runtime** (containerd here) pulls images and runs containers. See [Container runtime, CRI and OCI](#container-runtime-cri-and-oci).
+- **kube-proxy** turns Services into rules in the node's kernel. Traffic doesn't pass through the kube-proxy process, so existing rules keep working when it's down.
+  - It uses iptables by default. nftables is the newer mode; IPVS is deprecated (kubernetes.io for v1.37, checked 2026-12-22).
+  - It's optional: some CNI plugins do this job themselves.
+- **CNI agent** (`calico-node` here) gives pods their IPs and makes them reachable across nodes. kube-proxy handles only Service addresses; pod-to-pod traffic is the CNI's job.
+- **CoreDNS** isn't a node component. It's an ordinary Deployment that resolves Service names.
+
+### How each one runs, and where its logs are
 
 | Component | Runs as (kubeadm) | Where | Read its logs with |
 |---|---|---|---|
 | kube-apiserver, etcd, kube-scheduler, kube-controller-manager | static pods | control-plane node, `/etc/kubernetes/manifests/` | `k logs -n kube-system <pod>`; `sudo crictl logs` when the apiserver is down |
-| kubelet, containerd | systemd services | every node | `sudo journalctl -u kubelet` |
+| kubelet, containerd | systemd services | every node | `sudo journalctl -u kubelet`, `sudo journalctl -u containerd` |
 | kube-proxy, CNI agent | DaemonSets in `kube-system` | every node | `k logs -n kube-system <pod>` |
 | CoreDNS | Deployment in `kube-system` | any node | `k logs -n kube-system -l k8s-app=kube-dns` |
 
@@ -63,6 +119,7 @@ Use this table backwards: start from the symptom.
 | kube-scheduler | new pods stay `Pending` with **no events** |
 | kube-controller-manager | a new Deployment gets no ReplicaSet, scaling does nothing, deleted pods aren't replaced |
 | kubelet on one node | the node goes `NotReady` after about a minute; its pods can't be changed |
+| containerd on one node | the node goes `NotReady` with `container runtime is down`; its running containers keep running, but `crictl` can't connect |
 | kube-proxy on one node | Service changes don't reach that node; old rules keep working |
 | CNI agent | new pods stay in `ContainerCreating` with `FailedCreatePodSandBox` |
 | CoreDNS | names don't resolve, IP addresses still work |
@@ -80,6 +137,293 @@ sudo crictl ps --name kube-apiserver         # the container behind the pod, see
 sudo crictl ps -a | grep -v Running          # exited containers, when k doesn't work
 k get --raw='/readyz?verbose'                # the apiserver's own health checks, etcd included
 ```
+
+## The same cluster on EKS
+
+EKS runs the same components, but AWS operates the control plane and you operate the nodes. This section maps the lab to an EKS cluster with a **managed node group** (EC2 instances that EKS creates and replaces for you), so you can see what your work clusters do for you and what the exam expects you to do by hand.
+
+```text
+┌─ AWS's account: no login, no pods, no nodes to see ──────────┐
+│  kube-apiserver ×2 or more      etcd ×3, across 3 AZs        │
+│  kube-scheduler   kube-controller-manager   cloud controller │
+└──────────────────────────▲───────────────────────────────────┘
+                           │ 2–4 network interfaces that EKS
+                           │ creates in your subnets
+┌─ your account, your VPC ─┴───────────────────────────────────┐
+│  managed node group = Auto Scaling group + launch template   │
+│                                                              │
+│  ┌─ EC2 node (EKS-optimized AL2023 AMI) ──────────────────┐  │
+│  │  systemd:     kubelet, containerd (with runc)          │  │
+│  │  DaemonSets:  aws-node (VPC CNI), kube-proxy           │  │
+│  │  pods:        yours, plus the 2 CoreDNS replicas       │  │
+│  └────────────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- `kubectl get nodes` on EKS lists only your workers, and `kube-system` has no apiserver, etcd or scheduler pods. They exist, but in AWS's account.
+- The worker side is nearly identical: same kubelet, same containerd, same kube-proxy DaemonSet. What you learn on `w1` applies to an EKS node.
+- ⚠️ AWS builds patched AMIs, but **you** roll them out. A managed node group stays on its AMI until you start an update.
+- ⚠️ Don't fix a managed node by hand and leave it: the next update or scale-in replaces the instance. Put the change in the launch template.
+- With EKS Auto Mode, AWS runs the nodes too, and networking and DNS are built into them instead of running as DaemonSets and a Deployment.
+
+EKS facts in this section: docs.aws.amazon.com and the `amazon-eks-ami` changelog, checked 2026-12-25.
+
+### Component by component
+
+| Piece | This lab (kubeadm on EC2) | EKS with a managed node group |
+|---|---|---|
+| kube-apiserver | one static pod on `cp` | at least two, run by AWS; you get an endpoint URL |
+| etcd | one static pod, data in `/var/lib/etcd`; you back it up | three members across three AZs; no access |
+| Scheduler, controller-manager | static pods; you can edit their flags | run by AWS; you can't edit their manifests |
+| Control-plane logs | `k logs`, `crictl logs` | CloudWatch: `api`, `audit`, `authenticator`, `controllerManager`, `scheduler`. All off by default, and there's no etcd log |
+| Data in etcd | plain text unless you set up encryption | encrypted with a KMS key by default since 1.28 |
+| `kubectl` login | client certificate in `/etc/kubernetes/admin.conf` | an IAM identity, mapped by an access entry (older clusters: the `aws-auth` ConfigMap) |
+| Load balancers | nothing creates them: `<pending>` | the built-in controller makes Classic LBs; the AWS Load Balancer Controller, if you install it, makes NLBs and ALBs |
+| Node OS | Ubuntu 24.04 | Amazon Linux 2023 by default, or Bottlerocket |
+| Runtime | containerd 2.2.1, runc 1.3.4 (Ubuntu's packages on 2026-12-25) | containerd 2.3.7, runc 1.4.4 (AL2023 AMI for 1.37, release 20261216) |
+| CNI | Calico; pod IPs from `192.168.0.0/16`, inside the cluster only | VPC CNI (`aws-node`); pod IPs come from your subnets |
+| Pods per node | 110, the kubelet default | limited by the instance's ENIs and IPs, and capped at 110 (250 above 30 vCPUs) |
+| kube-proxy, CoreDNS | installed by `kubeadm init` | installed as add-ons; you update their versions |
+| Storage | no StorageClass | EBS CSI driver, once you install the add-on |
+| More nodes | change Terraform | change the group's desired size, or run Cluster Autoscaler |
+
+⚠️ Pod IPs are the difference that bites most at work: on EKS, a subnet that runs out of free addresses leaves pods in `ContainerCreating`. With Calico's own range, that can't happen to your VPC.
+
+### How a node joins
+
+| Step | This lab | Managed node group |
+|---|---|---|
+| 1. The instance starts | Terraform | the Auto Scaling group, from the launch template |
+| 2. kubelet and containerd are installed | `user_data` installs them with `apt` | already in the AMI |
+| 3. The node learns where the cluster is | `kubeadm join <endpoint> --token … --discovery-token-ca-cert-hash …` | `nodeadm` reads a `NodeConfig` (cluster name, endpoint, CA, Service CIDR) that EKS puts in the user data |
+| 4. The kubelet proves who it is | the token gets it a signed client certificate | the node's IAM role, allowed in by an access entry that EKS creates |
+| 5. Pods get a network | Calico's DaemonSet starts on the node | `aws-node` starts on the node |
+| 6. The node is `Ready` | `k get no` | `kubectl get nodes`, with the label `eks.amazonaws.com/nodegroup` |
+
+**Fails when:** a step breaks, and the node never appears or stays `NotReady`. Missing from `get nodes`: steps 3–4 (endpoint, security group, token or IAM role). Listed but `NotReady`: usually step 5, the CNI. The split is the same on both.
+
+### How a version upgrade runs
+
+The order is the same in both worlds: control plane first, then nodes. What differs is that kubeadm upgrades a node **in place**, and a managed node group **replaces** it.
+
+```text
+kubeadm (topic 10)                      managed node group
+──────────────────                      ──────────────────
+kubeadm upgrade apply on cp             update the cluster version (AWS does it)
+for each node:                          update the node group version:
+  k drain <node>                          start new nodes from the new AMI
+  upgrade the kubeadm package             wait until they are Ready
+  kubeadm upgrade node                    cordon and drain an old node
+  upgrade kubelet, restart it             terminate it
+  k uncordon <node>                       repeat until no old node is left
+                                        update vpc-cni, coredns, kube-proxy
+```
+
+- `updateConfig.maxUnavailable` sets how many nodes are replaced at once. The default is 1.
+- An update respects PodDisruptionBudgets. If a node can't be drained in 15 minutes, the update fails with `PodEvictionFailure` unless you force it. The usual cause is a PDB that allows no disruption.
+- ⚠️ Lowering the desired size, or an AZ rebalance, does **not** respect PDBs: after 15 minutes the node is terminated anyway.
+
+### What the exam asks that EKS hides
+
+| Task | Lab and exam | EKS | Topic |
+|---|---|---|---|
+| Fix a wrong apiserver or scheduler flag | edit `/etc/kubernetes/manifests/*.yaml` | not possible, and not your job | 01, 14 |
+| Give a person access | sign a certificate, build a kubeconfig, add RBAC | IAM role, access entry, then an access policy or RBAC | 09 |
+| Install or upgrade a cluster | `kubeadm` | EKS API, Terraform, `eksctl` | 10 |
+| Back up and restore etcd | `etcdctl snapshot save`, `etcdutl snapshot restore` | no etcd access; back up the objects instead | 11 |
+| Fix a `NotReady` node | `ssh`, `systemctl`, `journalctl`, repair it | often replace the instance; node auto repair can do that if you turn it on | 14 |
+
+### Commands
+
+Read-only. Run these on your laptop against a work cluster, not on the lab.
+
+```bash
+P=obsrv; R=ap-south-2                # AWS profile and region: change both to the cluster's
+C=my-cluster; NG=my-nodegroup        # placeholders: your cluster and node group names
+CTX=my-context                       # placeholder: its name in `kubectl config get-contexts`
+
+aws eks describe-cluster --profile "$P" --region "$R" --name "$C" \
+  --query 'cluster.{version:version,endpoint:endpoint,auth:accessConfig.authenticationMode,logs:logging.clusterLogging}'
+aws eks describe-nodegroup --profile "$P" --region "$R" --cluster-name "$C" --nodegroup-name "$NG" \
+  --query 'nodegroup.{version:version,ami:releaseVersion,os:amiType,size:scalingConfig,update:updateConfig,asg:resources.autoScalingGroups[].name}'
+aws eks list-addons --profile "$P" --region "$R" --cluster-name "$C"            # vpc-cni, coredns, kube-proxy, …
+aws eks list-access-entries --profile "$P" --region "$R" --cluster-name "$C"    # who can log in, node role included
+
+kubectl --context "$CTX" get no -o wide -L eks.amazonaws.com/nodegroup          # VERSION ends in -eks-…, runtime is containerd://
+kubectl --context "$CTX" get po -n kube-system -o wide                          # no etcd, apiserver or scheduler pods
+kubectl --context "$CTX" get ds,deploy -n kube-system                           # aws-node, kube-proxy, coredns
+```
+
+## Container runtime, CRI and OCI
+
+The kubelet can't start a container itself. It asks a **container runtime** on the same node, which pulls the image, isolates the process and starts it. Two standards keep the parts replaceable: **CRI** is how the kubelet talks to the runtime, and **OCI** is what images and low-level runtimes must look like.
+
+```text
+kubelet
+  │   CRI: gRPC over /run/containerd/containerd.sock
+  ▼
+containerd                 high-level runtime: pulls and stores images,
+  │                        creates the pod sandbox, calls the CNI plugin
+  │   OCI runtime spec: a config.json plus a root filesystem
+  ▼
+containerd-shim-runc-v2    one per pod; stays as the containers' parent
+  │
+  ▼
+runc                       low-level runtime: creates the namespaces and
+  │                        cgroups, starts the process, then exits
+  ▼
+nginx                      an ordinary Linux process on the node
+```
+
+- **Why a runtime exists:** Linux has no "container" object. A container is a process with its own namespaces (what it can see), cgroups (what it can use) and root filesystem. Something has to set those up, and that's runc.
+- **Why CRI exists:** without it, the kubelet would need its own code for every runtime. It had such code for Docker (dockershim) until 1.24 removed it. Now any runtime that speaks CRI v1 works.
+- **Why OCI exists:** without it, an image built by one tool would run only on that tool's runtime. Because Docker builds OCI-compatible images, they run unchanged on containerd: your nodes don't need Docker.
+- The runtime, not the kubelet, calls the CNI plugin when it creates a pod: config in `/etc/cni/net.d/`, binaries in `/opt/cni/bin/`. With no CNI config, the node stays `NotReady` with `cni plugin not initialized`.
+- Every pod has one extra container, `pause`. It holds the pod's network namespace, so the IP survives when an app container restarts. `crictl ps` hides it; `crictl pods` shows the sandbox it belongs to.
+- ⚠️ Containers keep running when containerd stops, because the shim is their parent, not containerd. The node goes `NotReady`, though, and nothing new starts there.
+
+| OCI spec | What it defines | Where you meet it |
+|---|---|---|
+| Image | a manifest, a config (entrypoint, env) and layers | `crictl images`, `crictl inspecti <image>` |
+| Distribution | the HTTP API for pushing and pulling | Docker Hub, ECR and `registry.k8s.io` all work the same way |
+| Runtime | `config.json` + root filesystem, and create/start/kill/delete | `crictl inspect <id>`, under `runtimeSpec` |
+
+| Runtime | Level | CRI socket | Where you'll see it |
+|---|---|---|---|
+| containerd | high | `/run/containerd/containerd.sock` | this lab; EKS on AL2023 and Bottlerocket |
+| CRI-O | high | `/var/run/crio/crio.sock` | OpenShift |
+| Docker Engine | high, needs the `cri-dockerd` adapter | `/run/cri-dockerd.sock` | clusters that kept Docker after 1.24 |
+| runc | low | none: containerd or CRI-O runs it | the usual default under both |
+| gVisor (`runsc`), Kata | low, with stronger isolation | none | chosen per pod with a RuntimeClass |
+
+The interfaces come in threes: CRI for containers, CNI for pod networking, CSI for storage. Topic 13 covers them together.
+
+### Find which runtime a node uses
+
+Start with kubectl. Go to the node when you need the socket or the low-level runtime.
+
+```bash
+k get no -o wide                                   # last column, CONTAINER-RUNTIME: containerd://2.2.1
+k get no -o custom-columns=NAME:.metadata.name,RUNTIME:.status.nodeInfo.containerRuntimeVersion
+
+# on the node
+sudo grep containerRuntimeEndpoint /var/lib/kubelet/config.yaml /var/lib/kubelet/instance-config.yaml   # the socket the kubelet uses
+sudo crictl version                                # RuntimeName: containerd, RuntimeApiVersion: v1
+sudo crictl info | grep -i defaultRuntimeName      # "runc": the low-level runtime
+runc --version                                     # its version; "spec:" is the OCI runtime spec version
+```
+
+**Result:** the part before `://` is the high-level runtime: `containerd://`, `cri-o://` or `docker://`. On this lab all three nodes say `containerd://`. An EKS AL2023 node says the same, with a newer version.
+
+**Fails when:** the runtime is down. `k get no` still shows the last value the kubelet reported, so check `systemctl is-active containerd` on the node. If `crictl` can't connect, compare its socket in `/etc/crictl.yaml` with the kubelet's.
+
+**Doesn't do:** the kubectl column never shows runc. Only `crictl info` or `crictl inspect` does.
+
+### Follow one container down to its process
+
+Do this once. It makes every layer in the diagram visible.
+
+```bash
+k run peek --image=nginx:1.27 -n app
+k get po peek -n app -o wide                       # note the NODE, then ssh to it
+
+# on that node
+CID=$(sudo crictl ps --name peek -q)
+sudo crictl inspect "$CID" | jq '.info | {pid, runtimeType, oci: .runtimeSpec.ociVersion}'
+PID=$(sudo crictl inspect "$CID" | jq .info.pid)
+ps -o pid,ppid,cmd -p "$PID"                       # nginx: master process …
+SHIM=$(ps -o ppid= -p "$PID" | tr -d ' ')
+ps -o pid,ppid,cmd -p "$SHIM"                     # containerd-shim-runc-v2 …, whose own parent is PID 1
+sudo lsns -p "$PID"                                # its namespaces: net, mnt, pid, ipc, uts, …
+cat "/proc/$PID/cgroup"                            # a path with kubepods in it: where its limits live
+```
+
+**Result:** `runtimeType` is `io.containerd.runc.v2`, and nginx shows up in `ps` like any other process. There's no running `runc`: it exits once the container has started.
+
+**Fails when:** you're on the wrong node. `crictl` sees only its own node, so `CID` is empty.
+
+### Configure containerd for Kubernetes
+
+Use it when you prepare a node by hand (topic 10), or when the kubelet can't talk to the runtime. The lab's `user_data` already did this. The kubelet and the runtime must use the same **cgroup driver**, and on a systemd distribution that's `systemd`.
+
+```toml
+# /etc/containerd/config.toml, containerd 2.x
+version = 3
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+  SystemdCgroup = true
+```
+
+```bash
+containerd config default | sudo tee /etc/containerd/config.toml >/dev/null        # a full file with CRI enabled
+sudo sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+sudo systemctl restart containerd
+grep SystemdCgroup /etc/containerd/config.toml                                     # true
+sudo grep cgroupDriver /var/lib/kubelet/config.yaml                                # systemd, once kubeadm has run
+```
+
+**Result:** `sudo crictl info` answers without an error and the node goes `Ready`. Running containers aren't restarted.
+
+**Fails when:**
+- CRI is switched off. containerd packages from Docker's repository ship with `disabled_plugins = ["cri"]`, and `kubeadm init` stops at preflight with `container runtime is not running` and `unknown service runtime.v1.RuntimeService`. Write the default config as above and restart.
+- The drivers differ. Pods, control plane included, restart again and again after an install that looked fine. containerd 2.x tells the kubelet which driver it uses, so this mostly hits containerd 1.x, where the table is named `plugins."io.containerd.grpc.v1.cri"…` instead.
+
+### Run a pod with another runtime: RuntimeClass
+
+Use it when some pods need stronger isolation than runc gives. A RuntimeClass gives a cluster-wide name to a **handler**, which is a runtime entry in the node's containerd config.
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: plain                    # cluster-scoped, so no namespace
+handler: runc                    # must match runtimes.<name> in config.toml
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: with-class
+  namespace: app
+spec:
+  runtimeClassName: plain        # pod level, beside containers
+  containers:
+    - name: nginx
+      image: nginx:1.27
+```
+
+**Result:** the pod runs. `runc` is the default handler anyway, so nothing else changes, but you've tested the whole path. For gVisor you'd install `runsc` on the nodes, add it to `config.toml`, and set `handler: runsc`.
+
+**Fails when:** the RuntimeClass doesn't exist: the pod is rejected on create with `RuntimeClass "…" not found`. If the class exists but the node has no such handler, the pod doesn't start, and `k describe po` shows `no runtime for "runsc" is configured`.
+
+**Doesn't do:** it installs nothing. If only some nodes have the runtime, set `scheduling.nodeSelector` in the RuntimeClass so pods land there.
+
+### Commands
+
+`crictl` is the tool to know: it works with any CRI runtime and still answers when the apiserver is down. `ctr` is containerd's own debug tool.
+
+| You want | `docker` habit | On a node |
+|---|---|---|
+| running containers | `docker ps` | `sudo crictl ps` |
+| all containers, exited too | `docker ps -a` | `sudo crictl ps -a` |
+| logs | `docker logs <id>` | `sudo crictl logs <id>` |
+| a shell | `docker exec -it <id> sh` | `sudo crictl exec -it <id> sh` |
+| images | `docker images` | `sudo crictl images` |
+| details | `docker inspect <id>` | `sudo crictl inspect <id>` |
+| build an image | `docker build` | not possible: build elsewhere, push to a registry |
+
+```bash
+sudo crictl pods                                   # pod sandboxes on this node
+sudo crictl ps -a --name kube-apiserver            # works without the apiserver
+sudo crictl pull nginx:1.27                        # test a pull without a pod
+sudo ctr -n k8s.io containers ls                   # ⚠️ without -n k8s.io the list is empty
+systemctl status containerd --no-pager
+sudo journalctl -u containerd -n 30 --no-pager
+k get runtimeclass                                 # empty on a fresh cluster
+k delete po peek with-class -n app $now
+k delete runtimeclass plain
+```
+
+⚠️ Don't use `crictl stop` or `crictl rm` to fix a pod: the kubelet starts the container again. Change the pod or its manifest instead.
 
 ## Static pods
 
@@ -689,6 +1033,8 @@ On the lab CP node:
    **Verify:** `k get po -n app -l app=orphan` → 3 pods, and only 2 of them are new; after unlabelling, still 3 with the label, plus the orphan without it.
 5. **API discovery.** List every cluster-scoped kind and every kind in the `apps` group.
    **Verify:** `k api-resources --api-group=apps -o name` → `controllerrevisions daemonsets deployments replicasets statefulsets` (with the `.apps` suffix).
+6. **Follow a container to its process.** Run the block in [Follow one container down to its process](#follow-one-container-down-to-its-process), then delete the pod.
+   **Verify:** `k get no -o wide` shows `containerd://` on all three nodes; on the pod's node, the parent of the nginx process is `containerd-shim-runc-v2`.
 
 ## Lab: break/fix (~45 min)
 

@@ -5,7 +5,7 @@ All flashcards in one place, grouped by topic. Each topic's cards recap its less
 | Topic | Cards |
 |---|---|
 | [00 Terminal Speed](#00-terminal-speed) | 15 |
-| [01 Architecture and Core Objects](#01-architecture-and-core-objects) | 11 |
+| [01 Architecture and Core Objects](#01-architecture-and-core-objects) | 13 |
 | [02 App Config](#02-app-config) | 11 |
 
 ## 00 Terminal Speed
@@ -241,7 +241,7 @@ Topic file: [01-architecture-core-objects.md](01-architecture-core-objects.md)
 <details><summary><b>2. Cluster components: what runs where</b></summary>
 
 - Control plane (static pods on cp): apiserver, etcd, scheduler, controller-manager.
-- Every node: kubelet + containerd (systemd), kube-proxy + CNI agent (DaemonSets). CoreDNS: a Deployment.
+- Every node, cp included: kubelet + containerd (systemd), kube-proxy + CNI agent (DaemonSets). CoreDNS: a Deployment.
 - No cloud-controller-manager on the kubeadm lab.
 
 ```bash
@@ -255,7 +255,40 @@ sudo crictl ps --name kube-apiserver
 → [Cluster components](01-architecture-core-objects.md#cluster-components)
 </details>
 
-<details><summary><b>3. ⚠️ Static pods</b></summary>
+<details><summary><b>3. The same cluster on EKS (managed node group)</b></summary>
+
+- AWS runs the control plane in its own account: 2+ apiservers, 3 etcd members, no access to either. You run the nodes: an Auto Scaling group with a launch template.
+- The node side matches the lab: kubelet + containerd (systemd), kube-proxy (DaemonSet). The CNI is `aws-node`, and pod IPs come from your subnets.
+- Upgrades: control plane first, then nodes. kubeadm upgrades a node in place; a node group replaces it.
+
+```bash
+kubectl --context "$CTX" get no -o wide -L eks.amazonaws.com/nodegroup
+kubectl --context "$CTX" get ds,deploy -n kube-system                     # aws-node, kube-proxy, coredns
+aws eks describe-nodegroup --profile "$P" --region "$R" --cluster-name "$C" --nodegroup-name "$NG"
+```
+⚠️ AWS builds patched AMIs, but you roll them out. The exam tests what EKS hides: manifests, etcd backup, `kubeadm`, certificates.
+
+→ [The same cluster on EKS](01-architecture-core-objects.md#the-same-cluster-on-eks)
+</details>
+
+<details><summary><b>4. Container runtime, CRI and OCI</b></summary>
+
+- kubelet → **CRI** → containerd → shim → runc → your process.
+- CRI: how the kubelet talks to any runtime. OCI: the shared format for images, registries and low-level runtimes, so Docker-built images run on containerd.
+
+```bash
+k get no -o wide                                   # CONTAINER-RUNTIME: containerd://…
+sudo crictl version                                # on the node
+sudo crictl info | grep -i defaultRuntimeName      # runc
+sudo crictl ps -a                                   # works without the apiserver
+grep SystemdCgroup /etc/containerd/config.toml     # true
+```
+⚠️ containerd down: the node goes `NotReady`, but running containers stay up.
+
+→ [Container runtime, CRI and OCI](01-architecture-core-objects.md#container-runtime-cri-and-oci)
+</details>
+
+<details><summary><b>5. ⚠️ Static pods</b></summary>
 
 - The kubelet runs files in `staticPodPath` (`/etc/kubernetes/manifests/`); no scheduler.
 - Mirror pod `<pod>-<node>`, `ownerReferences` kind `Node`.
@@ -270,7 +303,7 @@ sudo rm /etc/kubernetes/manifests/static-web.yaml        # the only real delete
 → [Static pods](01-architecture-core-objects.md#static-pods)
 </details>
 
-<details><summary><b>4. Pod</b></summary>
+<details><summary><b>6. Pod</b></summary>
 
 - Containers sharing one IP, IPC and volumes. `restartPolicy`: `Always` (controllers' only value), `OnFailure`/`Never` (Jobs).
 - `command` = ENTRYPOINT, `args` = CMD.
@@ -286,7 +319,7 @@ k get po -A --field-selector spec.nodeName=w1
 → [Pod](01-architecture-core-objects.md#pod)
 </details>
 
-<details><summary><b>5. Labels, selectors, annotations</b></summary>
+<details><summary><b>7. Labels, selectors, annotations</b></summary>
 
 - Selectors match labels only; terms are ANDed. Annotations are never selected on.
 
@@ -301,7 +334,7 @@ k get po -n app -l '!canary'
 → [Labels, selectors and annotations](01-architecture-core-objects.md#labels-selectors-and-annotations)
 </details>
 
-<details><summary><b>6. ReplicaSet</b></summary>
+<details><summary><b>8. ReplicaSet</b></summary>
 
 - Keeps N pods matching its selector; a Deployment normally manages it.
 - **Adopts** matching pods with no controller owner; unlabelling a pod orphans it and gets it replaced.
@@ -322,7 +355,7 @@ No `k create rs`: generate a Deployment, change `kind`, drop `strategy` and `sta
 → [ReplicaSet](01-architecture-core-objects.md#replicaset)
 </details>
 
-<details><summary><b>7. ⚠️ Deployment</b></summary>
+<details><summary><b>9. ⚠️ Deployment</b></summary>
 
 - Manages ReplicaSets; a template change = a new ReplicaSet + rolling update.
 
@@ -337,7 +370,7 @@ k rollout undo deploy/web -n app
 → [Deployment](01-architecture-core-objects.md#deployment)
 </details>
 
-<details><summary><b>8. Namespace and cluster scope</b></summary>
+<details><summary><b>10. Namespace and cluster scope</b></summary>
 
 - Cluster-scoped: Node, PV, StorageClass, Namespace, ClusterRole(Binding), IngressClass, CRD, PriorityClass. PVC and Role are namespaced.
 - Built-in: `default`, `kube-system`, `kube-public` (`cluster-info`), `kube-node-lease` (heartbeats).
@@ -352,7 +385,7 @@ kubectl api-resources --verbs=list --namespaced -o name | xargs -n1 kubectl get 
 → [Namespace](01-architecture-core-objects.md#namespace)
 </details>
 
-<details><summary><b>9. API discovery</b></summary>
+<details><summary><b>11. API discovery</b></summary>
 
 - `api-resources`: short name, group/version, namespaced. `explain`: field docs from this cluster.
 - Short names: `deploy rs ds sts cm sa pv pvc sc netpol ing ep cj hpa pc`.
@@ -367,7 +400,7 @@ k explain deploy.spec.strategy
 → [API discovery](01-architecture-core-objects.md#api-discovery)
 </details>
 
-<details><summary><b>10. Pod status and events</b></summary>
+<details><summary><b>12. Pod status and events</b></summary>
 
 - `Pending` → scheduling (Events) · `ContainerCreating` → mounts, CNI, missing cm/secret · `ImagePullBackOff` → image or registry auth · `CrashLoopBackOff` → `logs --previous`, command/args.
 - Phase (Pending, Running, Succeeded, Failed, Unknown) vs container state (Waiting, Running, Terminated).
@@ -382,7 +415,7 @@ k logs x -n app --previous
 → [Pod status and events](01-architecture-core-objects.md#pod-status-and-events)
 </details>
 
-<details><summary><b>11. create vs apply vs replace</b></summary>
+<details><summary><b>13. create vs apply vs replace</b></summary>
 
 - `create` fails if it exists; `apply` creates or merges; `replace` swaps the whole object; `--force` deletes and recreates.
 
